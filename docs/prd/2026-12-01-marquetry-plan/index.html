@@ -645,7 +645,7 @@ a DNS record. Until then, the demo shows MCP Apps only locally.</li>
 committed before this step.</li>
 <li><strong>The npm org.</strong> Create the npm org <code>ember-marquetry</code> by hand. npm has no CLI for this step,
 and the setup script checks for the org before it changes anything.</li>
-<li><strong>The repository.</strong> Run <code>~/dev/setup-ember-marquetry.sh</code>. It creates <code>joegaudet/ember-marquetry</code>,
+<li><strong>The repository.</strong> Run <code>~/dev/setup-ember-marquetry.sh</code>. It creates <code>ember-workbench/ember-marquetry</code>,
 copies the settings and the <code>npm-bootstrap</code> environment from ember-formwright, and prints the
 last manual step: give the Claude GitHub App access.</li>
 <li><strong>Push.</strong> Push <code>main</code> with the first commit only, then push <code>build/marquetry-1.0</code> and open
@@ -704,7 +704,7 @@ package has no trust setting, npm uses the optional <code>NPM_TOKEN</code> secre
 <code>claim.mjs</code> of the kit or the token replaces the bootstrap workflow. The layout and &quot;The last
 phase&quot; keep their text from the 1.0 build.</li>
 <li><strong>2026-11-30, decision 3 (Joe):</strong> Marquetry does not wait for Joinery 1.0. It uses git links
-to <code>joegaudet/ember-joinery</code> until Joinery is on npm, then changes to npm ranges.</li>
+to <code>ember-workbench/ember-joinery</code> until Joinery is on npm, then changes to npm ranges.</li>
 <li><strong>2026-12-01, how the git link works:</strong> pnpm cannot install a Joinery package from a git
 URL, because the package must build at install time and needs its sibling packages built
 first. <code>scripts/joinery-link.mjs</code> clones Joinery at the commit in <code>joinery-link.json</code>, builds
@@ -740,7 +740,7 @@ repository, the npm org and the release setup are the last phase.</li>
 <tbody><tr>
 <td>1</td>
 <td>Name</td>
-<td><strong>Marquetry</strong>. Repo <code>joegaudet/ember-marquetry</code>, npm <code>@ember-marquetry/*</code>, CLI package <code>ember-marquetry</code></td>
+<td><strong>Marquetry</strong>. Repo <code>ember-workbench/ember-marquetry</code>, npm <code>@ember-marquetry/*</code>, CLI package <code>ember-marquetry</code></td>
 </tr>
 <tr>
 <td>2</td>
@@ -750,7 +750,7 @@ repository, the npm org and the release setup are the last phase.</li>
 <tr>
 <td>3</td>
 <td>Joinery</td>
-<td>Git links to <code>joegaudet/ember-joinery</code> during the build. npm ranges before the release, which waits for Joinery 1.0</td>
+<td>Git links to <code>ember-workbench/ember-joinery</code> during the build. npm ranges before the release, which waits for Joinery 1.0</td>
 </tr>
 <tr>
 <td>4</td>

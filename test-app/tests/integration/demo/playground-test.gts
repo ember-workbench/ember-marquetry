@@ -114,7 +114,7 @@ module('Integration | demo | playground', function (hooks) {
     await page.attributeOf('[data-test-brand]', 'href').should.equal('../')
     await page.textOf('nav[aria-label="Site"] a[href="../guide/"]').should.equal('Guide')
     await page
-      .textOf('nav[aria-label="Site"] a[href="https://github.com/joegaudet/ember-marquetry"]')
+      .textOf('nav[aria-label="Site"] a[href="https://github.com/ember-workbench/ember-marquetry"]')
       .should.equal('GitHub')
     await page.countOf('[data-test-theme]').should.equal(3)
     await auditLightAndDark(assert)
