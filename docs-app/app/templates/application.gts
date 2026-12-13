@@ -22,7 +22,7 @@ const WIDE = typeof matchMedia === 'function' && matchMedia('(min-width: 861px)'
       <a href={{SITE}}>Home</a>
       <a href="{{SITE}}demo/">Demo</a>
       <a href="{{SITE}}stories/">Stories</a>
-      <a href="https://github.com/joegaudet/ember-marquetry">GitHub</a>
+      <a href="https://github.com/ember-workbench/ember-marquetry">GitHub</a>
     </nav>
   </header>
 

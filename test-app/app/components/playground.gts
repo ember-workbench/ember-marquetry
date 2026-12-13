@@ -284,7 +284,7 @@ export default class Playground extends Component<PlaygroundSignature> {
           </a>
           <ul>
             <li><a href="../guide/">Guide</a></li>
-            <li><a href="https://github.com/joegaudet/ember-marquetry">GitHub</a></li>
+            <li><a href="https://github.com/ember-workbench/ember-marquetry">GitHub</a></li>
             <li>
               <div class="demo-theme" role="group" aria-label="Color theme">
                 {{#each this.themes as |option|}}

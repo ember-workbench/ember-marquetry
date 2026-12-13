@@ -4,7 +4,7 @@ How to install Marquetry and show a spec in your app.
 
 Marquetry works with Ember 6.12 LTS and 7, in Vite (Embroider) apps and classic ember-cli apps. Its
 Ember packages are v2 addons. The repository has an example of each kind of app in
-[`examples/`](https://github.com/joegaudet/ember-marquetry/tree/main/examples). CI builds and tests
+[`examples/`](https://github.com/ember-workbench/ember-marquetry/tree/main/examples). CI builds and tests
 each one.
 
 <div class="callout">

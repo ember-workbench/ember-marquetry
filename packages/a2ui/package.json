@@ -14,11 +14,11 @@
   "author": "Joe Gaudet joe@joegaudet.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-marquetry.git",
+    "url": "git+https://github.com/ember-workbench/ember-marquetry.git",
     "directory": "packages/a2ui"
   },
   "homepage": "https://ember-workbench.dev/marquetry/",
-  "bugs": "https://github.com/joegaudet/ember-marquetry/issues",
+  "bugs": "https://github.com/ember-workbench/ember-marquetry/issues",
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
