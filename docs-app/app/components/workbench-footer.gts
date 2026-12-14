@@ -7,11 +7,11 @@ const WorkbenchFooter = <template>
 <ul class="wb-links">
 <li><a href="https://ember-workbench.dev/marquetry/">Home</a></li>
 <li><a href="https://ember-workbench.dev/marquetry/stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/ember-marquetry">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/ember-marquetry">GitHub</a></li>
 <li><a href="https://ember-workbench.dev/marquetry/docs/prd/2026-12-01-marquetry-plan/index.html">Plan</a></li>
 </ul>
 </div>
-<p class="wb-notice">Marquetry has its own API. The ideas and the formats come from <a href="https://github.com/vercel-labs/json-render">json-render</a> and <a href="https://a2ui.org/">A2UI</a>. The full notices are in <a href="https://github.com/joegaudet/ember-marquetry/blob/main/NOTICE">NOTICE</a>.<br>Marquetry renders <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> components and <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> forms. The spec format follows <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch.</p>
+<p class="wb-notice">Marquetry has its own API. The ideas and the formats come from <a href="https://github.com/vercel-labs/json-render">json-render</a> and <a href="https://a2ui.org/">A2UI</a>. The full notices are in <a href="https://github.com/ember-workbench/ember-marquetry/blob/main/NOTICE">NOTICE</a>.<br>Marquetry renders <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> components and <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> forms. The spec format follows <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch.</p>
 <div class="wb-family">
 <a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
 <div class="wb-kinds">

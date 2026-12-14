@@ -1,6 +1,6 @@
 # @ember-marquetry/joinery
 
-The Marquetry catalog and registry of [Joinery](https://github.com/joegaudet/ember-joinery)
+The Marquetry catalog and registry of [Joinery](https://github.com/ember-workbench/ember-joinery)
 components. A model builds a user interface from these components: it streams a spec, the
 catalog validates the spec, and `<Render>` shows it with the Glimmer components of the registry.
 
