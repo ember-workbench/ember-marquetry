@@ -5,6 +5,10 @@ The plan and every decision behind it: the PRD page
 only with the maintainer's agreement, and record the change in "Changes to decisions", the first
 part of the Alternatives section of the plan.
 
+## Skillsaw
+
+When working in this repository, use the Skillsaw skills that apply to your task.
+
 ## The gate
 
 Run the gate; do not assume it. Use Node 24: prefix each command with
