@@ -39,53 +39,81 @@ export async function* readText(stream: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
-/** Parses Server-Sent Events from text chunks. An event with no data does not go out. */
-export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<SseEvent> {
-  let buffer = ''
-  let first = true
+interface EventBuilder {
+  /** Reads one line. It gives an event at a blank line when the event has data. */
+  feed(text: string): SseEvent | undefined
+}
+
+function createEventBuilder(): EventBuilder {
   let event = 'message'
   let id: string | undefined
   let data: string[] = []
 
-  function* line(text: string): Generator<SseEvent> {
-    if (text === '') {
-      if (data.length > 0) {
-        yield id === undefined
-          ? { event, data: data.join('\n') }
-          : { event, data: data.join('\n'), id }
-      }
-      event = 'message'
-      id = undefined
-      data = []
-      return
-    }
-    if (text.startsWith(':')) return
-    const colon = text.indexOf(':')
-    const field = colon === -1 ? text : text.slice(0, colon)
-    let value = colon === -1 ? '' : text.slice(colon + 1)
-    if (value.startsWith(' ')) value = value.slice(1)
-    if (field === 'data') data.push(value)
-    else if (field === 'event') event = value
-    else if (field === 'id') id = value
+  function finish(): SseEvent | undefined {
+    const joined = data.join('\n')
+    const result =
+      data.length === 0
+        ? undefined
+        : id === undefined
+          ? { event, data: joined }
+          : { event, data: joined, id }
+    event = 'message'
+    id = undefined
+    data = []
+    return result
   }
+
+  function field(name: string, value: string): void {
+    if (name === 'data') data.push(value)
+    else if (name === 'event') event = value
+    else if (name === 'id') id = value
+  }
+
+  return {
+    feed(text) {
+      if (text === '') return finish()
+      if (text.startsWith(':')) return undefined
+      const colon = text.indexOf(':')
+      if (colon === -1) field(text, '')
+      else field(text.slice(0, colon), text.slice(colon + 1).replace(/^ /, ''))
+      return undefined
+    },
+  }
+}
+
+/** Takes one line from the start of the buffer. It gives nothing when the line is not complete. */
+function takeLine(buffer: string): { text: string; rest: string } | undefined {
+  const end = buffer.search(/\r\n|\n|\r/)
+  // A lone "\r" at the end of the buffer can be the first half of "\r\n".
+  if (end === -1 || (buffer[end] === '\r' && end === buffer.length - 1)) return undefined
+  const length = buffer.startsWith('\r\n', end) ? 2 : 1
+  return { text: buffer.slice(0, end), rest: buffer.slice(end + length) }
+}
+
+/** Parses Server-Sent Events from text chunks. An event with no data does not go out. */
+export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<SseEvent> {
+  const builder = createEventBuilder()
+  let buffer = ''
+  let first = true
 
   for await (let chunk of chunks) {
     if (first) {
       first = false
-      if (chunk.startsWith('﻿')) chunk = chunk.slice(1)
+      if (chunk.startsWith('\uFEFF')) chunk = chunk.slice(1)
     }
     buffer += chunk
-    for (;;) {
-      const end = buffer.search(/\r\n|\n|\r/)
-      // A lone "\r" at the end of the buffer can be the first half of "\r\n".
-      if (end === -1 || (buffer[end] === '\r' && end === buffer.length - 1)) break
-      const text = buffer.slice(0, end)
-      buffer = buffer.slice(end + (buffer.startsWith('\r\n', end) ? 2 : 1))
-      yield* line(text)
+    for (let next = takeLine(buffer); next; next = takeLine(buffer)) {
+      buffer = next.rest
+      const event = builder.feed(next.text)
+      if (event) yield event
     }
   }
-  if (buffer !== '') yield* line(buffer.replace(/\r$/, ''))
-  yield* line('')
+  if (buffer !== '') {
+    const event = builder.feed(buffer.replace(/\r$/, ''))
+    if (event) yield event
+  }
+  const last = builder.feed('')
+  if (last) yield last
 }
 
 export interface StreamFromOptions extends Omit<RequestInit, 'signal'> {
@@ -107,21 +135,32 @@ export function streamFrom(
 
   return async function* (signal) {
     const response = await fetcher(input, { ...init, signal })
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      throw new HttpError(response.status, response.statusText, text)
-    }
+    await assertOk(response)
     if (!response.body) return
-    const type = response.headers.get('content-type') ?? ''
-    const sse = format === 'sse' || (format === 'auto' && type.includes('text/event-stream'))
-    if (!sse) {
+    if (!isSse(response, format)) {
       yield* readText(response.body)
       return
     }
-    for await (const event of parseSse(readText(response.body))) {
-      if (event.data === '[DONE]') return
-      yield event.data + '\n'
-    }
+    yield* sseLines(response.body)
+  }
+}
+
+async function assertOk(response: Response): Promise<void> {
+  if (response.ok) return
+  const text = await response.text().catch(() => '')
+  throw new HttpError(response.status, response.statusText, text)
+}
+
+function isSse(response: Response, format: 'auto' | 'jsonl' | 'sse'): boolean {
+  if (format === 'sse') return true
+  const type = response.headers.get('content-type') ?? ''
+  return format === 'auto' && type.includes('text/event-stream')
+}
+
+async function* sseLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  for await (const event of parseSse(readText(body))) {
+    if (event.data === '[DONE]') return
+    yield event.data + '\n'
   }
 }
 

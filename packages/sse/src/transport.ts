@@ -22,14 +22,18 @@ export async function* guardRun(
       yield event
     }
   } catch (error) {
-    if (signal.aborted) {
-      yield { type: 'finish', aborted: true }
-    } else {
-      yield { type: 'error', message: error instanceof Error ? error.message : String(error) }
-    }
+    yield signal.aborted ? abortedFinish() : errorEvent(error)
     return
   }
-  if (!ended) yield signal.aborted ? { type: 'finish', aborted: true } : { type: 'finish' }
+  if (!ended) yield signal.aborted ? abortedFinish() : { type: 'finish' }
+}
+
+function abortedFinish(): AgentEvent {
+  return { type: 'finish', aborted: true }
+}
+
+function errorEvent(error: unknown): AgentEvent {
+  return { type: 'error', message: error instanceof Error ? error.message : String(error) }
 }
 
 /** The text of the last message of the user. */
