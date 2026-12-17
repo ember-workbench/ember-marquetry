@@ -12,6 +12,23 @@ export interface AgUiTransportOptions
   runId?: () => string
 }
 
+type RequestParts = Pick<
+  AgUiInputOptions,
+  'parentRunId' | 'tools' | 'context' | 'forwardedProps' | 'surfaceState' | 'resume'
+>
+
+/** Copies each request option that is set, so an unset one stays out of the input. */
+function requestOptions(parts: RequestParts, threadId: string, runId: string): AgUiInputOptions {
+  const request: AgUiInputOptions = { threadId, runId }
+  if (parts.parentRunId !== undefined) request.parentRunId = parts.parentRunId
+  if (parts.tools !== undefined) request.tools = parts.tools
+  if (parts.context !== undefined) request.context = parts.context
+  if (parts.forwardedProps !== undefined) request.forwardedProps = parts.forwardedProps
+  if (parts.surfaceState !== undefined) request.surfaceState = parts.surfaceState
+  if (parts.resume !== undefined) request.resume = parts.resume
+  return request
+}
+
 /** A transport for an AG-UI agent endpoint. Each send is one run, with a new run id. */
 export function agUiTransport(input: string | URL, options: AgUiTransportOptions): ChatTransport {
   const {
@@ -34,13 +51,11 @@ export function agUiTransport(input: string | URL, options: AgUiTransportOptions
 
   return {
     send(thread, signal) {
-      const request: AgUiInputOptions = { threadId, runId: runId() }
-      if (parentRunId !== undefined) request.parentRunId = parentRunId
-      if (tools !== undefined) request.tools = tools
-      if (context !== undefined) request.context = context
-      if (forwardedProps !== undefined) request.forwardedProps = forwardedProps
-      if (surfaceState !== undefined) request.surfaceState = surfaceState
-      if (resume !== undefined) request.resume = resume
+      const request = requestOptions(
+        { parentRunId, tools, context, forwardedProps, surfaceState, resume },
+        threadId,
+        runId(),
+      )
       const requestHeaders = new Headers(headers)
       requestHeaders.set('content-type', 'application/json')
       requestHeaders.set('accept', 'text/event-stream')

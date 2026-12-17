@@ -85,6 +85,38 @@ describe('toAgUiInput', () => {
     })
   })
 
+  it('sends the default reason for a denied tool call, and the parent run id', () => {
+    const denied: Thread = {
+      ...thread,
+      messages: [
+        {
+          id: 'm',
+          role: 'assistant',
+          status: 'done',
+          parts: [
+            {
+              type: 'tool',
+              toolCallId: 'c',
+              toolName: 't',
+              status: 'output-denied',
+              inputText: '',
+              input: {},
+            },
+          ],
+        },
+      ],
+    }
+    const input = toAgUiInput(denied, { threadId: 't', runId: 'r', parentRunId: 'p' })
+    expect(input.messages.at(-1)).toEqual({
+      id: 'c-result',
+      role: 'tool',
+      toolCallId: 'c',
+      content: '',
+      error: 'The user denied the tool call',
+    })
+    expect(input).toMatchObject({ parentRunId: 'p' })
+  })
+
   it('sends a string output as it is, and adds the options of the caller', () => {
     const small: Thread = {
       ...thread,

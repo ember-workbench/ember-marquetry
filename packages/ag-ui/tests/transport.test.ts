@@ -62,6 +62,31 @@ describe('agUiTransport', () => {
     ])
   })
 
+  it('puts each request option of the caller in the input', async () => {
+    let body: Record<string, unknown> = {}
+    const transport = agUiTransport('/agent', {
+      threadId: 't1',
+      parentRunId: 'p1',
+      tools: [{ name: 'pick', description: 'Picks one.' }],
+      context: [{ description: 'Locale', value: 'en-CA' }],
+      forwardedProps: { model: 'x' },
+      surfaceState: false,
+      resume: [{ interruptId: 'i1', status: 'cancelled' }],
+      fetch: async (_url, init) => {
+        body = JSON.parse(String(init!.body))
+        return sse([{ type: 'RUN_FINISHED', threadId: 't1', runId: 'r' }])
+      },
+    })
+    await collect(transport.send(emptyThread(), new AbortController().signal))
+    expect(body).toMatchObject({
+      parentRunId: 'p1',
+      tools: [{ name: 'pick' }],
+      context: [{ value: 'en-CA' }],
+      forwardedProps: { model: 'x' },
+      resume: [{ interruptId: 'i1', status: 'cancelled' }],
+    })
+  })
+
   it('gives an error event for a failed request', async () => {
     const transport = agUiTransport('/agent', {
       threadId: 't1',

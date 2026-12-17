@@ -36,47 +36,67 @@ type ToolPart = Extract<MessagePart, { type: 'tool' }>
 const textOf = (parts: MessagePart[]) =>
   parts.map(part => (part.type === 'text' ? part.text : '')).join('')
 
+function userMessage(message: Thread['messages'][number]): AgUiMessage {
+  return { id: message.id, role: 'user', content: textOf(message.parts) }
+}
+
+function toolMessage(call: ToolPart): AgUiMessage | undefined {
+  const id = `${call.toolCallId}-result`
+  if (call.status === 'output-available') {
+    const output = call.output
+    const content = typeof output === 'string' ? output : JSON.stringify(output ?? null)
+    return { id, role: 'tool', toolCallId: call.toolCallId, content }
+  }
+  if (call.status === 'output-error' || call.status === 'output-denied') {
+    const error = call.error ?? call.reason ?? 'The user denied the tool call'
+    return { id, role: 'tool', toolCallId: call.toolCallId, content: '', error }
+  }
+  return undefined
+}
+
+function assistantMessages(message: Thread['messages'][number]): AgUiMessage[] {
+  const calls = message.parts.filter(
+    (part): part is ToolPart => part.type === 'tool' && part.status !== 'input-streaming',
+  )
+  const assistant: Extract<AgUiMessage, { role: 'assistant' }> = {
+    id: message.id,
+    role: 'assistant',
+  }
+  const content = textOf(message.parts)
+  if (content !== '') assistant.content = content
+  if (calls.length > 0) {
+    assistant.toolCalls = calls.map(call => ({
+      id: call.toolCallId,
+      type: 'function',
+      function: { name: call.toolName, arguments: JSON.stringify(call.input ?? {}) },
+    }))
+  }
+  const results = calls.map(toolMessage).filter(m => m !== undefined)
+  return [assistant, ...results]
+}
+
+function surfaceContext(thread: Thread): { description: string; value: string }[] {
+  const context: { description: string; value: string }[] = []
+  for (const part of thread.messages.flatMap(message => message.parts)) {
+    if (part.type === 'surface' && Object.keys(part.spec.state).length > 0) {
+      context.push({
+        description: `The state of the surface "${part.surfaceId}"`,
+        value: JSON.stringify(part.spec.state),
+      })
+    }
+  }
+  return context
+}
+
 /**
  * Makes the RunAgentInput of AG-UI 1.0 for the next run. A tool call goes on the assistant
  * message, and its output or error goes in a tool message after it. Reasoning, surfaces and
  * data stay out: AG-UI says that a client does not send its activities back.
  */
 export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
-  const messages: AgUiMessage[] = []
-  for (const message of thread.messages) {
-    if (message.role === 'user') {
-      messages.push({ id: message.id, role: 'user', content: textOf(message.parts) })
-      continue
-    }
-    const calls = message.parts.filter(
-      (part): part is ToolPart => part.type === 'tool' && part.status !== 'input-streaming',
-    )
-    const assistant: Extract<AgUiMessage, { role: 'assistant' }> = {
-      id: message.id,
-      role: 'assistant',
-    }
-    const content = textOf(message.parts)
-    if (content !== '') assistant.content = content
-    if (calls.length > 0) {
-      assistant.toolCalls = calls.map(call => ({
-        id: call.toolCallId,
-        type: 'function',
-        function: { name: call.toolName, arguments: JSON.stringify(call.input ?? {}) },
-      }))
-    }
-    messages.push(assistant)
-    for (const call of calls) {
-      const id = `${call.toolCallId}-result`
-      if (call.status === 'output-available') {
-        const output = call.output
-        const content = typeof output === 'string' ? output : JSON.stringify(output ?? null)
-        messages.push({ id, role: 'tool', toolCallId: call.toolCallId, content })
-      } else if (call.status === 'output-error' || call.status === 'output-denied') {
-        const error = call.error ?? call.reason ?? 'The user denied the tool call'
-        messages.push({ id, role: 'tool', toolCallId: call.toolCallId, content: '', error })
-      }
-    }
-  }
+  const messages = thread.messages.flatMap(message =>
+    message.role === 'user' ? [userMessage(message)] : assistantMessages(message),
+  )
 
   const input: Record<string, unknown> = {
     threadId: options.threadId,
@@ -89,18 +109,7 @@ export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
   if (typeof state === 'object' && state !== null) input.state = state
   if (options.tools) input.tools = options.tools
   const context = [...(options.context ?? [])]
-  if (options.surfaceState !== false) {
-    for (const message of thread.messages) {
-      for (const part of message.parts) {
-        if (part.type === 'surface' && Object.keys(part.spec.state).length > 0) {
-          context.push({
-            description: `The state of the surface "${part.surfaceId}"`,
-            value: JSON.stringify(part.spec.state),
-          })
-        }
-      }
-    }
-  }
+  if (options.surfaceState !== false) context.push(...surfaceContext(thread))
   if (context.length > 0) input.context = context
   if (options.forwardedProps !== undefined && options.forwardedProps !== null) {
     input.forwardedProps = options.forwardedProps
