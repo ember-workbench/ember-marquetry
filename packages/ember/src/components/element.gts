@@ -216,26 +216,34 @@ export class MarquetryElement extends Component<ElementSignature> {
 
   @cached
   get outcome(): Outcome {
-    const { id, context, ancestors } = this.args
+    const { id, ancestors } = this.args
     if (ancestors.includes(id)) {
       return this.fail('cycle', `The element "${id}" contains itself`)
     }
     const element = this.element
-    if (!element) {
-      if (context.streaming) return { skeleton: true }
-      return ancestors.length > 0
-        ? this.fail('missing-child', `The element "${id}" does not exist`)
-        : this.fail('no-root', `The root element "${id}" does not exist`)
-    }
-    const scope = this.scope
-    if (!evaluate(element.visible, scope)) return {}
+    if (!element) return this.missing()
+    if (!evaluate(element.visible, this.scope)) return {}
+    return this.resolve(element)
+  }
 
+  /** The outcome for an id that is not in the spec. */
+  missing(): Outcome {
+    const { id, context, ancestors } = this.args
+    if (context.streaming) return { skeleton: true }
+    return ancestors.length > 0
+      ? this.fail('missing-child', `The element "${id}" does not exist`)
+      : this.fail('no-root', `The root element "${id}" does not exist`)
+  }
+
+  /** Checks the type and the props of a visible element, and finds its component. */
+  resolve(element: SpecElement): Outcome {
+    const { id, context } = this.args
     const { catalog, registry } = context
     const type: unknown = element.type
     if (typeof type !== 'string' || !Object.hasOwn(catalog.components, type)) {
       return this.fail('unknown-type', `"${String(type)}" is not in the catalog`)
     }
-    const resolved = resolveProps(element.props, scope)
+    const resolved = resolveProps(element.props, this.scope)
     let result = catalog.validateProps(type, resolved.props)
     if (!result.ok) {
       const repaired = catalog.repairProps(type, resolved.props)

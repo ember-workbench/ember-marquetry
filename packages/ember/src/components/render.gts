@@ -90,6 +90,20 @@ interface PendingConfirm {
   resolve: (agreed: boolean) => void
 }
 
+type ActionCall = ReturnType<typeof actionCalls>[number]
+
+/** What one `emit` knows about the event that runs the calls. */
+interface CallContext {
+  id: string
+  event: string
+  detail: unknown
+  repeat: RepeatScope | undefined
+}
+
+function baseEvent(action: string, cx: CallContext) {
+  return { action, elementId: cx.id, event: cx.event, detail: cx.detail }
+}
+
 const NO_ANCESTORS: readonly string[] = Object.freeze([])
 
 /**
@@ -217,76 +231,123 @@ export class Render extends Component<RenderSignature> implements RenderContext 
     detail: unknown,
     repeat: RepeatScope | undefined,
   ): Promise<void> {
+    const cx: CallContext = { id, event, detail, repeat }
+    for (const call of this.callsFor(id, event)) {
+      if (isDestroying(this)) return
+      const proceed = isStateAction(String(call?.action))
+        ? this.runStateCall(call, cx)
+        : await this.runHandlerCall(call, cx)
+      if (!proceed) return
+    }
+  }
+
+  /** The action calls of one event of one element. */
+  callsFor(id: string, event: string): ActionCall[] {
     const element = Object.hasOwn(this.spec.elements, id) ? this.spec.elements[id] : undefined
     const on: unknown = element?.on
-    const calls = isObject(on) && Object.hasOwn(on, event) ? actionCalls(element?.on?.[event]) : []
-    const fail = (error: MarquetryError) => this.args.onError?.(error)
+    return isObject(on) && Object.hasOwn(on, event) ? actionCalls(element?.on?.[event]) : []
+  }
 
-    for (const call of calls) {
-      if (isDestroying(this)) return
-      const action = String(call?.action)
-      const scope: Scope = { state: this.state, ...repeat }
-      const base = { action, elementId: id, event, detail }
+  fail(error: MarquetryError): false {
+    this.args.onError?.(error)
+    return false
+  }
 
-      if (isStateAction(action)) {
-        // Resolve with the state before this action, as the patches do.
-        let params: Record<string, unknown>
-        try {
-          params = resolveAction(call, scope).params
-          this.commit(stateActionPatches(call, scope))
-        } catch (cause) {
-          const message = cause instanceof Error ? cause.message : `${action} failed`
-          return fail(new MarquetryError('state-failed', message, { elementId: id, action, cause }))
-        }
-        this.args.onAction?.({ ...base, params, result: undefined })
-        continue
-      }
-
-      const valid = this.catalog.validateAction(action, resolveAction(call, scope).params)
-      if (!valid.ok) {
-        const unknown = valid.issues[0]?.code === 'unknown-action'
-        return fail(
-          new MarquetryError(
-            unknown ? 'unknown-action' : 'invalid-params',
-            unknown
-              ? `"${action}" is not in the catalog`
-              : `The params of "${action}" are not valid`,
-            { elementId: id, action, issues: valid.issues },
-          ),
-        )
-      }
-      const params = valid.props
-      const handlers = this.args.actions
-      const handler = handlers && Object.hasOwn(handlers, action) ? handlers[action] : undefined
-      if (!handler) {
-        return fail(
-          new MarquetryError('missing-handler', `"${action}" has no handler in @actions`, {
-            elementId: id,
-            action,
-          }),
-        )
-      }
-      const confirm = this.catalog.actions[action]?.confirm
-      if (confirm && !(await this.ask(action, params, confirm))) return
-
-      let result: unknown
-      try {
-        // `settled()` waits for the handler. It does not wait for the answer in the dialog.
-        result = await waitForPromise(
-          Promise.resolve(handler(params, { elementId: id, event, detail, state: this.state })),
-        )
-      } catch (error) {
-        this.args.onAction?.({ ...base, params, error })
-        return fail(
-          new MarquetryError('action-failed', `The handler of "${action}" failed`, {
-            elementId: id,
-            action,
-            cause: error,
-          }),
-        )
-      }
-      this.args.onAction?.({ ...base, params, result })
+  /** Runs a state action. Gives false when the next calls must not run. */
+  runStateCall(call: ActionCall, cx: CallContext): boolean {
+    const action = String(call?.action)
+    const scope: Scope = { state: this.state, ...cx.repeat }
+    // Resolve with the state before this action, as the patches do.
+    let params: Record<string, unknown>
+    try {
+      params = resolveAction(call, scope).params
+      this.commit(stateActionPatches(call, scope))
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : `${action} failed`
+      return this.fail(
+        new MarquetryError('state-failed', message, { elementId: cx.id, action, cause }),
+      )
     }
+    this.args.onAction?.({ ...baseEvent(action, cx), params, result: undefined })
+    return true
+  }
+
+  /** Runs a catalog action with its handler. Gives false when the next calls must not run. */
+  async runHandlerCall(call: ActionCall, cx: CallContext): Promise<boolean> {
+    const action = String(call?.action)
+    const scope: Scope = { state: this.state, ...cx.repeat }
+    const params = this.validParams(action, resolveAction(call, scope).params, cx.id)
+    if (!params) return false
+    const handler = this.handlerFor(action)
+    if (!handler) {
+      return this.fail(
+        new MarquetryError('missing-handler', `"${action}" has no handler in @actions`, {
+          elementId: cx.id,
+          action,
+        }),
+      )
+    }
+    const confirm = this.catalog.actions[action]?.confirm
+    if (confirm && !(await this.ask(action, params, confirm))) return false
+    return this.invoke(handler, action, params, cx)
+  }
+
+  /** The params of the schema of the action, or undefined after a report of the problem. */
+  validParams(
+    action: string,
+    raw: Record<string, unknown>,
+    elementId: string,
+  ): Record<string, unknown> | undefined {
+    const valid = this.catalog.validateAction(action, raw)
+    if (valid.ok) return valid.props
+    const unknown = valid.issues[0]?.code === 'unknown-action'
+    this.fail(
+      new MarquetryError(
+        unknown ? 'unknown-action' : 'invalid-params',
+        unknown ? `"${action}" is not in the catalog` : `The params of "${action}" are not valid`,
+        { elementId, action, issues: valid.issues },
+      ),
+    )
+    return undefined
+  }
+
+  handlerFor(action: string): ActionHandler | undefined {
+    const handlers = this.args.actions
+    return handlers && Object.hasOwn(handlers, action) ? handlers[action] : undefined
+  }
+
+  async invoke(
+    handler: ActionHandler,
+    action: string,
+    params: Record<string, unknown>,
+    cx: CallContext,
+  ): Promise<boolean> {
+    const base = baseEvent(action, cx)
+    let result: unknown
+    try {
+      // `settled()` waits for the handler. It does not wait for the answer in the dialog.
+      result = await waitForPromise(
+        Promise.resolve(
+          handler(params, {
+            elementId: cx.id,
+            event: cx.event,
+            detail: cx.detail,
+            state: this.state,
+          }),
+        ),
+      )
+    } catch (error) {
+      this.args.onAction?.({ ...base, params, error })
+      return this.fail(
+        new MarquetryError('action-failed', `The handler of "${action}" failed`, {
+          elementId: cx.id,
+          action,
+          cause: error,
+        }),
+      )
+    }
+    this.args.onAction?.({ ...base, params, result })
+    return true
   }
 
   /** Shows the confirm dialog, and resolves with the answer of the user. */
