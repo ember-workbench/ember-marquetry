@@ -137,6 +137,28 @@ describe('streamFrom', () => {
     expect(await collect(source(signal()))).toEqual(['x\n'])
   })
 
+  it('reads the headers of the response also when the caller sets the format sse', async () => {
+    const reads: string[] = []
+    const response = {
+      ok: true,
+      body: body(['data: x\n\n']),
+      headers: { get: (name: string) => (reads.push(name), null) },
+    } as unknown as Response
+    const source = streamFrom('/api/ui', { format: 'sse', fetch: respond(response) })
+    expect(await collect(source(signal()))).toEqual(['x\n'])
+    expect(reads).toEqual(['content-type'])
+  })
+
+  it('throws a TypeError for a response with no headers, in each format', async () => {
+    for (const format of ['auto', 'jsonl', 'sse'] as const) {
+      const response = { ok: true, body: body(['data: x\n\n']) } as unknown as Response
+      const source = streamFrom('/api/ui', { format, fetch: respond(response) })
+      await expect(collect(source(signal()))).rejects.toThrow(
+        new TypeError("Cannot read properties of undefined (reading 'get')"),
+      )
+    }
+  })
+
   it('sends the request options and the abort signal to fetch', async () => {
     const seen: { url?: string; init?: RequestInit } = {}
     const controller = new AbortController()
