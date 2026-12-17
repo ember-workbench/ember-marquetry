@@ -344,6 +344,50 @@ describe('createAppHost', () => {
     })
   })
 
+  describe('requests that come in one task', () => {
+    /** The ids of the responses, in the order in which the host sent them. */
+    const order = () =>
+      frame.data
+        .filter(m => !('method' in (m as object)) && (m as { id: number }).id > 1)
+        .map(m => (m as { id: number }).id)
+
+    it('calls onDisplayMode as a method of the options, so that it can use this', async () => {
+      const seen: unknown[] = []
+      const options = {
+        label: 'options',
+        context: { availableDisplayModes: ['inline', 'fullscreen'] },
+        onDisplayMode(this: { label?: string }, mode: DisplayMode) {
+          seen.push(this.label)
+          return mode
+        },
+      } as Partial<AppHostOptions>
+      await initialize(options, { availableDisplayModes: ['inline', 'fullscreen'] })
+      request(2, 'ui/request-display-mode', { mode: 'fullscreen' })
+      await flush()
+      expect(seen).toEqual(['options'])
+      expect(response(2)).toMatchObject({ result: { mode: 'fullscreen' } })
+    })
+
+    it('answers ui/open-link with no handler before a ping that follows it', async () => {
+      await initialize()
+      request(2, 'ui/open-link', { url: 'https://example.com/' })
+      request(3, 'ping')
+      await flush()
+      expect(order()).toEqual([2, 3])
+    })
+
+    it('answers ui/message and ui/update-model-context in the order of the answer chain', async () => {
+      await initialize({ onMessage: () => undefined, onUpdateModelContext: () => undefined })
+      request(2, 'ui/message', { content: [] })
+      request(3, 'ping')
+      request(4, 'ui/update-model-context', {})
+      request(5, 'ui/open-link', { url: 'https://example.com/' })
+      request(6, 'ping')
+      await flush()
+      expect(order()).toEqual([3, 5, 6, 2, 4])
+    })
+  })
+
   describe('notifications from the app', () => {
     it('clamps a size change to the container dimensions', async () => {
       const onSizeChange = vi.fn()
