@@ -25,6 +25,12 @@ tester.run('require-description', plugin.rules['require-description'], {
     // A value that the rule cannot read is not reported.
     `defineCatalog({ components: { Text: textDefinition, ...more } })`,
     `defineCatalog({ components: { Text: { description: describe('text'), props: p } } })`,
+    // A template with an expression is not readable, so it passes.
+    'defineCatalog({ components: { Text: { description: `a ${x}`, props: p } } })',
+    // A key that is computed has no name, so the entry is skipped.
+    `defineCatalog({ components: { [name]: {} } })`,
+    // The catalog definition must be an object literal.
+    `defineCatalog(definition)`,
   ],
   invalid: [
     {
@@ -40,6 +46,14 @@ tester.run('require-description', plugin.rules['require-description'], {
       errors: [{ messageId: 'missing', data: { kind: 'action', name: 'save' } }],
     },
     {
+      code: `catalogs.defineCatalog({ components: { Text: {} } })`,
+      errors: [{ messageId: 'missing', data: { kind: 'component', name: 'Text' } }],
+    },
+    {
+      code: `defineCatalog({ components: { 7: {} } })`,
+      errors: [{ messageId: 'missing', data: { kind: 'component', name: '7' } }],
+    },
+    {
       code: `createJoineryCatalog({ components: { 'My-Card': {} } })`,
       options: [{ functions: ['createJoineryCatalog'] }],
       errors: [{ messageId: 'missing', data: { kind: 'component', name: 'My-Card' } }],
@@ -53,6 +67,8 @@ tester.run('strict-props', plugin.rules['strict-props'], {
     `defineCatalog({ components: { Text: { description: 'x', props: z.object({}).strict() } } })`,
     `defineCatalog({ components: { Text: { description: 'x', props: v.strictObject({}) } } })`,
     `defineCatalog({ components: { Text: { description: 'x', props: schema } } })`,
+    `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject({}).refine(check) } } })`,
+    `defineCatalog({ components: { Text: { description: 'x' } } })`,
     // z.object outside a catalog is not reported.
     `const user = z.object({ name: z.string() })`,
   ],
@@ -69,6 +85,16 @@ tester.run('strict-props', plugin.rules['strict-props'], {
     },
     {
       code: `defineCatalog({ components: { Text: { description: 'x', props: z.object({}).passthrough() } } })`,
+      errors: [{ messageId: 'loose', data: { name: 'Text' } }],
+      output: null,
+    },
+    {
+      code: `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject({}).loose() } } })`,
+      errors: [{ messageId: 'loose', data: { name: 'Text' } }],
+      output: null,
+    },
+    {
+      code: `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject({}).catchall(z.any()) } } })`,
       errors: [{ messageId: 'loose', data: { name: 'Text' } }],
       output: null,
     },
@@ -89,6 +115,8 @@ tester.run('no-html-props', plugin.rules['no-html-props'], {
   valid: [
     good,
     `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject({ htmlFor: z.string() }) } } })`,
+    `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject({ ...shared, [dynamic]: z.string() }) } } })`,
+    `defineCatalog({ components: { Text: { description: 'x', props: z.strictObject(shape) } } })`,
   ],
   invalid: [
     {
@@ -97,6 +125,10 @@ tester.run('no-html-props', plugin.rules['no-html-props'], {
         { messageId: 'html', data: { name: 'Raw', prop: 'html' } },
         { messageId: 'html', data: { name: 'Raw', prop: 'innerHTML' } },
       ],
+    },
+    {
+      code: `defineCatalog({ components: { Raw: { description: 'x', props: z.object({ 'outerHTML': z.string() }) } } })`,
+      errors: [{ messageId: 'html', data: { name: 'Raw', prop: 'outerHTML' } }],
     },
     {
       code: `defineCatalog({ components: { Raw: { description: 'x', props: z.strictObject({ dangerouslySetInnerHTML: z.any() }) } } })`,

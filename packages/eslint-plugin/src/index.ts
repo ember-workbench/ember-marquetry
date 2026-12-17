@@ -39,21 +39,30 @@ function property(object: ESTree.ObjectExpression, name: string): ESTree.Propert
   )
 }
 
+function toEntry(item: ESTree.ObjectExpression['properties'][number]): Entry | undefined {
+  if (item.type !== 'Property') return undefined
+  const name = keyName(item)
+  if (name === undefined) return undefined
+  return {
+    name,
+    key: item,
+    value: item.value.type === 'ObjectExpression' ? item.value : undefined,
+  }
+}
+
 function entries(definition: ESTree.ObjectExpression, group: string): Entry[] {
   const value = property(definition, group)?.value
   if (value?.type !== 'ObjectExpression') return []
-  const out: Entry[] = []
-  for (const item of value.properties) {
-    if (item.type !== 'Property') continue
-    const name = keyName(item)
-    if (name === undefined) continue
-    out.push({
-      name,
-      key: item,
-      value: item.value.type === 'ObjectExpression' ? item.value : undefined,
-    })
+  return value.properties.map(toEntry).filter((entry): entry is Entry => entry !== undefined)
+}
+
+/** The name of the called function, for `name(...)` and `object.name(...)`. */
+function calleeName(callee: ESTree.CallExpression['callee']): string | undefined {
+  if (callee.type === 'Identifier') return callee.name
+  if (callee.type === 'MemberExpression' && callee.property.type === 'Identifier') {
+    return callee.property.name
   }
-  return out
+  return undefined
 }
 
 /** Calls `visit` with the definition of each catalog in the file. */
@@ -65,13 +74,7 @@ function onCatalog(
   const functions = new Set([...DEFAULT_FUNCTIONS, ...(options?.functions ?? [])])
   return {
     CallExpression(node) {
-      const callee = node.callee
-      const name =
-        callee.type === 'Identifier'
-          ? callee.name
-          : callee.type === 'MemberExpression' && callee.property.type === 'Identifier'
-            ? callee.property.name
-            : undefined
+      const name = calleeName(node.callee)
       const definition = node.arguments[0]
       if (name && functions.has(name) && definition?.type === 'ObjectExpression') visit(definition)
     },
@@ -97,6 +100,19 @@ function schemaCall(
   return { method, call: node }
 }
 
+const DESCRIBED_GROUPS = [
+  ['components', 'component'],
+  ['actions', 'action'],
+] as const
+
+/** Whether the description is a plain string that is empty. A string that is not readable passes. */
+function lacksDescription(entry: Entry): boolean {
+  if (!entry.value) return false
+  const description = property(entry.value, 'description')
+  const text = description ? staticText(description.value) : ''
+  return text !== undefined && text.trim() === ''
+}
+
 const requireDescription: Rule.RuleModule = {
   meta: {
     type: 'problem',
@@ -109,26 +125,29 @@ const requireDescription: Rule.RuleModule = {
   },
   create(context) {
     return onCatalog(context, definition => {
-      for (const [group, kind] of [
-        ['components', 'component'],
-        ['actions', 'action'],
-      ] as const) {
-        for (const entry of entries(definition, group)) {
-          if (!entry.value) continue
-          const description = property(entry.value, 'description')
-          const text = description ? staticText(description.value) : ''
-          // A description that is not a plain string is not readable here, so it passes.
-          if (text !== undefined && text.trim() === '') {
-            context.report({
-              node: entry.key.key,
-              messageId: 'missing',
-              data: { kind, name: entry.name },
-            })
-          }
+      for (const [group, kind] of DESCRIBED_GROUPS) {
+        for (const entry of entries(definition, group).filter(lacksDescription)) {
+          context.report({
+            node: entry.key.key,
+            messageId: 'missing',
+            data: { kind, name: entry.name },
+          })
         }
       }
     })
   },
+}
+
+const OPENING_METHODS = new Set(['passthrough', 'loose', 'catchall'])
+
+/** Whether the schema is `z.object({}).passthrough()` or another call that opens a schema again. */
+function opensSchema(props: ESTree.Node): boolean {
+  return (
+    props.type === 'CallExpression' &&
+    props.callee.type === 'MemberExpression' &&
+    props.callee.property.type === 'Identifier' &&
+    OPENING_METHODS.has(props.callee.property.name)
+  )
 }
 
 const strictProps: Rule.RuleModule = {
@@ -150,23 +169,15 @@ const strictProps: Rule.RuleModule = {
         const props = entry.value && property(entry.value, 'props')?.value
         if (!props) continue
         const direct = schemaCall(props)
+        if (direct?.method.name === 'strictObject') continue
         if (direct) {
-          if (direct.method.name === 'strictObject') continue
           context.report({
             node: props,
             messageId: 'loose',
             data: { name: entry.name },
             fix: fixer => fixer.replaceText(direct.method, 'strictObject'),
           })
-          continue
-        }
-        // `z.object({}).passthrough()` and `.loose()` open a schema again.
-        if (
-          props.type === 'CallExpression' &&
-          props.callee.type === 'MemberExpression' &&
-          props.callee.property.type === 'Identifier' &&
-          ['passthrough', 'loose', 'catchall'].includes(props.callee.property.name)
-        ) {
+        } else if (opensSchema(props)) {
           context.report({ node: props, messageId: 'loose', data: { name: entry.name } })
         }
       }
@@ -197,6 +208,19 @@ const noReservedActionName: Rule.RuleModule = {
   },
 }
 
+/** The keys of the shape that hold HTML, as `[key node, prop name]`. */
+function htmlKeys(shape: ESTree.Node | undefined): [ESTree.Property, string][] {
+  if (shape?.type !== 'ObjectExpression') return []
+  const found: [ESTree.Property, string][] = []
+  for (const item of shape.properties) {
+    const prop = item.type === 'Property' ? keyName(item) : undefined
+    if (item.type === 'Property' && prop !== undefined && HTML_PROPS.has(prop)) {
+      found.push([item, prop])
+    }
+  }
+  return found
+}
+
 const noHtmlProps: Rule.RuleModule = {
   meta: {
     type: 'problem',
@@ -214,13 +238,8 @@ const noHtmlProps: Rule.RuleModule = {
       for (const entry of entries(definition, 'components')) {
         const props = entry.value && property(entry.value, 'props')?.value
         const shape = props && schemaCall(props)?.call.arguments[0]
-        if (shape?.type !== 'ObjectExpression') continue
-        for (const item of shape.properties) {
-          if (item.type !== 'Property') continue
-          const prop = keyName(item)
-          if (prop !== undefined && HTML_PROPS.has(prop)) {
-            context.report({ node: item.key, messageId: 'html', data: { name: entry.name, prop } })
-          }
+        for (const [item, prop] of htmlKeys(shape)) {
+          context.report({ node: item.key, messageId: 'html', data: { name: entry.name, prop } })
         }
       }
     })
