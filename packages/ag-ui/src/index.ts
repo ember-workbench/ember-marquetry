@@ -55,170 +55,209 @@ const STRUCTURE = new Set([
   'REASONING_MESSAGE_END',
 ])
 
+interface ReaderState {
+  activityType: string
+  defaultSurface: string
+  calls: Map<string, ToolCall>
+  surfaces: Set<string>
+  /** The content of each activity of another type, so that a delta can patch it. */
+  activities: Map<string, unknown>
+  lastMessageId: string
+  lastReasoningId: string
+  /** The tool call that chunks with no id continue. A chunk has no end event of its own. */
+  chunkCallId: string
+}
+
+type Event = Record<string, unknown>
+type Handler = (state: ReaderState, event: Event) => AgentEvent[]
+
+function endCall(state: ReaderState, toolCallId: string): AgentEvent[] {
+  const call = state.calls.get(toolCallId)
+  if (!call) return []
+  state.calls.delete(toolCallId)
+  if (state.chunkCallId === toolCallId) state.chunkCallId = ''
+  let input: unknown = {}
+  if (call.args.trim() !== '') {
+    try {
+      input = JSON.parse(call.args)
+    } catch {
+      const message = `The arguments of the tool call "${call.toolName}" are not JSON`
+      return [
+        streamError({ message, toolCallId }),
+        { type: 'tool-result', toolCallId, error: message },
+      ]
+    }
+  }
+  return [{ type: 'tool-call', toolCallId, toolName: call.toolName, input }]
+}
+
+function startCall(state: ReaderState, toolCallId: string, toolName: string): AgentEvent[] {
+  state.calls.set(toolCallId, { toolName, args: '' })
+  return [{ type: 'tool-call-start', toolCallId, toolName }]
+}
+
+function addArgs(state: ReaderState, toolCallId: string, event: Event): AgentEvent[] {
+  const delta = text(event.delta)
+  const call = state.calls.get(toolCallId)
+  if (!call) return delta === '' ? [] : [unconverted(event)]
+  if (delta === '') return []
+  call.args += delta
+  return [{ type: 'tool-call-delta', toolCallId, delta }]
+}
+
+const runError: Handler = (_state, event) => {
+  const error: AgentEvent = { type: 'error', message: text(event.message) || 'The run failed' }
+  if (typeof event.code === 'string') error.code = event.code
+  return [error]
+}
+
+const textContent: Handler = (state, event) => {
+  const messageId = text(event.messageId)
+  if (messageId) state.lastMessageId = messageId
+  const delta = text(event.delta)
+  return delta === '' ? [] : [{ type: 'text', messageId: state.lastMessageId, delta }]
+}
+
+const reasoningContent: Handler = (state, event) => {
+  const messageId = text(event.messageId)
+  if (messageId) state.lastReasoningId = messageId
+  const delta = text(event.delta)
+  return delta === '' ? [] : [{ type: 'reasoning', messageId: state.lastReasoningId, delta }]
+}
+
+const toolCallChunk: Handler = (state, event) => {
+  const toolCallId = text(event.toolCallId)
+  const out: AgentEvent[] = []
+  if (toolCallId && toolCallId !== state.chunkCallId) {
+    out.push(
+      ...endCall(state, state.chunkCallId),
+      ...startCall(state, toolCallId, text(event.toolCallName)),
+    )
+    state.chunkCallId = toolCallId
+  }
+  out.push(...addArgs(state, state.chunkCallId, event))
+  return out
+}
+
+const stateDelta: Handler = (_state, event) => {
+  // AG-UI: "A structurally malformed patch is fatal".
+  const ops = patchOpsOf(event.delta)
+  if (!ops) return [{ type: 'error', message: 'A STATE_DELTA does not hold patch operations' }]
+  return [{ type: 'state-patch', ops }]
+}
+
+const activitySnapshot: Handler = (state, event) => {
+  const messageId = text(event.messageId)
+  if (event.activityType !== state.activityType) {
+    if (event.replace === false && state.activities.has(messageId)) return []
+    state.activities.set(messageId, event.content)
+    return [{ type: 'data', name: text(event.activityType), id: messageId, data: event.content }]
+  }
+  if (event.replace === false && state.surfaces.has(messageId)) return []
+  state.surfaces.add(messageId)
+  const op: PatchOp = { op: 'replace', path: '', value: event.content }
+  return [{ type: 'spec', surfaceId: messageId, op }]
+}
+
+function patchActivity(state: ReaderState, event: Event, ops: PatchOp[]): AgentEvent[] {
+  const messageId = text(event.messageId)
+  let content = state.activities.get(messageId)
+  try {
+    for (const op of ops) content = applyPatch(content, op)
+  } catch (error) {
+    // AG-UI: a patch that does not apply is skipped with a warning.
+    const reason = error instanceof Error ? error.message : String(error)
+    return [streamError({ message: `An ACTIVITY_DELTA does not apply: ${reason}`, messageId })]
+  }
+  state.activities.set(messageId, content)
+  return [{ type: 'data', name: text(event.activityType), id: messageId, data: content }]
+}
+
+const activityDelta: Handler = (state, event) => {
+  const messageId = text(event.messageId)
+  const isSurface = event.activityType === state.activityType && state.surfaces.has(messageId)
+  // AG-UI: a delta for an activity that does not exist is skipped with a warning.
+  if (!isSurface && !state.activities.has(messageId)) return [unconverted(event)]
+  const ops = patchOpsOf(event.patch)
+  if (!ops) return [{ type: 'error', message: 'An ACTIVITY_DELTA does not hold patch operations' }]
+  if (isSurface) return ops.map(op => ({ type: 'spec', surfaceId: messageId, op }))
+  return patchActivity(state, event, ops)
+}
+
+const custom: Handler = (state, event) => {
+  if (event.name !== MARQUETRY_PATCH) {
+    return [{ type: 'data', name: text(event.name), data: event.value }]
+  }
+  const ops = patchOpsOf(event.value)
+  if (!ops) {
+    return [streamError({ message: `A ${MARQUETRY_PATCH} event does not hold patch operations` })]
+  }
+  const surfaceId =
+    text((event.value as { surfaceId?: unknown } | null)?.surfaceId) || state.defaultSurface
+  return ops.map(op => ({ type: 'spec', surfaceId, op }))
+}
+
+const HANDLERS: Record<string, Handler> = {
+  RUN_STARTED: (_state, event) => [
+    { type: 'run-start', threadId: text(event.threadId), runId: text(event.runId) },
+  ],
+  RUN_FINISHED: state => [
+    ...[...state.calls.keys()].flatMap(id => endCall(state, id)),
+    { type: 'finish' },
+  ],
+  RUN_ERROR: runError,
+  TEXT_MESSAGE_START: (state, event) => {
+    state.lastMessageId = text(event.messageId)
+    return []
+  },
+  TEXT_MESSAGE_CONTENT: textContent,
+  TEXT_MESSAGE_CHUNK: textContent,
+  REASONING_MESSAGE_START: (state, event) => {
+    state.lastReasoningId = text(event.messageId)
+    return []
+  },
+  REASONING_MESSAGE_CONTENT: reasoningContent,
+  REASONING_MESSAGE_CHUNK: reasoningContent,
+  TOOL_CALL_START: (state, event) =>
+    startCall(state, text(event.toolCallId), text(event.toolCallName)),
+  TOOL_CALL_ARGS: (state, event) => addArgs(state, text(event.toolCallId), event),
+  TOOL_CALL_END: (state, event) => endCall(state, text(event.toolCallId)),
+  TOOL_CALL_CHUNK: toolCallChunk,
+  TOOL_CALL_RESULT: (_state, event) => [
+    { type: 'tool-result', toolCallId: text(event.toolCallId), output: event.content },
+  ],
+  STATE_SNAPSHOT: (_state, event) => [{ type: 'state', snapshot: event.snapshot }],
+  STATE_DELTA: stateDelta,
+  ACTIVITY_SNAPSHOT: activitySnapshot,
+  ACTIVITY_DELTA: activityDelta,
+  CUSTOM: custom,
+}
+
 /**
  * Reads AG-UI events and gives agent events. A spec arrives as an activity with the type
  * `marquetry` (the snapshot is the spec, each delta is a list of patches to it), or as patches
  * in a `marquetry.patch` CUSTOM event.
  */
 export function createAgUiReader(options: AgUiReaderOptions = {}): AgUiReader {
-  const activityType = options.activityType ?? 'marquetry'
-  const defaultSurface = options.surfaceId ?? 'main'
-  const calls = new Map<string, ToolCall>()
-  const surfaces = new Set<string>()
-  /** The content of each activity of another type, so that a delta can patch it. */
-  const activities = new Map<string, unknown>()
-  let lastMessageId = ''
-  let lastReasoningId = ''
-  // The tool call that chunks with no id continue. A chunk has no end event of its own.
-  let chunkCallId = ''
-
-  function endCall(toolCallId: string): AgentEvent[] {
-    const call = calls.get(toolCallId)
-    if (!call) return []
-    calls.delete(toolCallId)
-    if (chunkCallId === toolCallId) chunkCallId = ''
-    let input: unknown = {}
-    if (call.args.trim() !== '') {
-      try {
-        input = JSON.parse(call.args)
-      } catch {
-        const message = `The arguments of the tool call "${call.toolName}" are not JSON`
-        return [
-          streamError({ message, toolCallId }),
-          { type: 'tool-result', toolCallId, error: message },
-        ]
-      }
-    }
-    return [{ type: 'tool-call', toolCallId, toolName: call.toolName, input }]
-  }
-
-  function startCall(toolCallId: string, toolName: string): AgentEvent[] {
-    calls.set(toolCallId, { toolName, args: '' })
-    return [{ type: 'tool-call-start', toolCallId, toolName }]
-  }
-
-  function args(toolCallId: string, delta: string, event: unknown): AgentEvent[] {
-    const call = calls.get(toolCallId)
-    if (!call) return delta === '' ? [] : [unconverted(event)]
-    if (delta === '') return []
-    call.args += delta
-    return [{ type: 'tool-call-delta', toolCallId, delta }]
+  const state: ReaderState = {
+    activityType: options.activityType ?? 'marquetry',
+    defaultSurface: options.surfaceId ?? 'main',
+    calls: new Map(),
+    surfaces: new Set(),
+    activities: new Map(),
+    lastMessageId: '',
+    lastReasoningId: '',
+    chunkCallId: '',
   }
 
   function push(input: unknown): AgentEvent[] {
     if (typeof input !== 'object' || input === null) return [unconverted(input)]
-    const event = input as Record<string, unknown>
-    if (typeof event.type === 'string' && STRUCTURE.has(event.type)) return []
-    const messageId = text(event.messageId)
-    const toolCallId = text(event.toolCallId)
-
-    switch (event.type) {
-      case 'RUN_STARTED':
-        return [{ type: 'run-start', threadId: text(event.threadId), runId: text(event.runId) }]
-      case 'RUN_FINISHED':
-        return [...[...calls.keys()].flatMap(endCall), { type: 'finish' }]
-      case 'RUN_ERROR': {
-        const error: AgentEvent = {
-          type: 'error',
-          message: text(event.message) || 'The run failed',
-        }
-        if (typeof event.code === 'string') error.code = event.code
-        return [error]
-      }
-      case 'TEXT_MESSAGE_START':
-        lastMessageId = messageId
-        return []
-      case 'TEXT_MESSAGE_CONTENT':
-      case 'TEXT_MESSAGE_CHUNK': {
-        if (messageId) lastMessageId = messageId
-        const delta = text(event.delta)
-        return delta === '' ? [] : [{ type: 'text', messageId: lastMessageId, delta }]
-      }
-      case 'REASONING_MESSAGE_START':
-        lastReasoningId = messageId
-        return []
-      case 'REASONING_MESSAGE_CONTENT':
-      case 'REASONING_MESSAGE_CHUNK': {
-        if (messageId) lastReasoningId = messageId
-        const delta = text(event.delta)
-        return delta === '' ? [] : [{ type: 'reasoning', messageId: lastReasoningId, delta }]
-      }
-      case 'TOOL_CALL_START':
-        return startCall(toolCallId, text(event.toolCallName))
-      case 'TOOL_CALL_ARGS':
-        return args(toolCallId, text(event.delta), event)
-      case 'TOOL_CALL_END':
-        return endCall(toolCallId)
-      case 'TOOL_CALL_CHUNK': {
-        const out: AgentEvent[] = []
-        if (toolCallId && toolCallId !== chunkCallId) {
-          out.push(...endCall(chunkCallId), ...startCall(toolCallId, text(event.toolCallName)))
-          chunkCallId = toolCallId
-        }
-        out.push(...args(chunkCallId, text(event.delta), event))
-        return out
-      }
-      case 'TOOL_CALL_RESULT':
-        return [{ type: 'tool-result', toolCallId, output: event.content }]
-      case 'STATE_SNAPSHOT':
-        return [{ type: 'state', snapshot: event.snapshot }]
-      case 'STATE_DELTA': {
-        // AG-UI: "A structurally malformed patch is fatal".
-        const ops = patchOpsOf(event.delta)
-        if (!ops)
-          return [{ type: 'error', message: 'A STATE_DELTA does not hold patch operations' }]
-        return [{ type: 'state-patch', ops }]
-      }
-      case 'ACTIVITY_SNAPSHOT': {
-        if (event.activityType !== activityType) {
-          if (event.replace === false && activities.has(messageId)) return []
-          activities.set(messageId, event.content)
-          return [
-            { type: 'data', name: text(event.activityType), id: messageId, data: event.content },
-          ]
-        }
-        if (event.replace === false && surfaces.has(messageId)) return []
-        surfaces.add(messageId)
-        const op: PatchOp = { op: 'replace', path: '', value: event.content }
-        return [{ type: 'spec', surfaceId: messageId, op }]
-      }
-      case 'ACTIVITY_DELTA': {
-        const isSurface = event.activityType === activityType && surfaces.has(messageId)
-        // AG-UI: a delta for an activity that does not exist is skipped with a warning.
-        if (!isSurface && !activities.has(messageId)) return [unconverted(event)]
-        const ops = patchOpsOf(event.patch)
-        if (!ops)
-          return [{ type: 'error', message: 'An ACTIVITY_DELTA does not hold patch operations' }]
-        if (isSurface) return ops.map(op => ({ type: 'spec', surfaceId: messageId, op }))
-        let content = activities.get(messageId)
-        try {
-          for (const op of ops) content = applyPatch(content, op)
-        } catch (error) {
-          // AG-UI: a patch that does not apply is skipped with a warning.
-          const reason = error instanceof Error ? error.message : String(error)
-          return [
-            streamError({ message: `An ACTIVITY_DELTA does not apply: ${reason}`, messageId }),
-          ]
-        }
-        activities.set(messageId, content)
-        return [{ type: 'data', name: text(event.activityType), id: messageId, data: content }]
-      }
-      case 'CUSTOM': {
-        if (event.name !== MARQUETRY_PATCH) {
-          return [{ type: 'data', name: text(event.name), data: event.value }]
-        }
-        const ops = patchOpsOf(event.value)
-        if (!ops) {
-          return [
-            streamError({ message: `A ${MARQUETRY_PATCH} event does not hold patch operations` }),
-          ]
-        }
-        const surfaceId =
-          text((event.value as { surfaceId?: unknown } | null)?.surfaceId) || defaultSurface
-        return ops.map(op => ({ type: 'spec', surfaceId, op }))
-      }
-    }
-    return [unconverted(event)]
+    const event = input as Event
+    const type = event.type
+    if (typeof type !== 'string') return [unconverted(event)]
+    if (STRUCTURE.has(type)) return []
+    const handler = Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : undefined
+    return handler ? handler(state, event) : [unconverted(event)]
   }
 
   return { push }

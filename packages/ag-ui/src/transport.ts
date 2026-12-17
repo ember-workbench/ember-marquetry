@@ -12,6 +12,19 @@ export interface AgUiTransportOptions
   runId?: () => string
 }
 
+type RequestParts = Pick<
+  AgUiInputOptions,
+  'parentRunId' | 'tools' | 'context' | 'forwardedProps' | 'surfaceState' | 'resume'
+>
+
+/** Copies each request option that is set, so an unset one stays out of the input. */
+function requestOptions(parts: RequestParts, threadId: string, runId: string): AgUiInputOptions {
+  const set = (Object.entries(parts) as [keyof RequestParts, unknown][]).filter(
+    ([, value]) => value !== undefined,
+  )
+  return { threadId, runId, ...Object.fromEntries(set) }
+}
+
 /** A transport for an AG-UI agent endpoint. Each send is one run, with a new run id. */
 export function agUiTransport(input: string | URL, options: AgUiTransportOptions): ChatTransport {
   const {
@@ -34,13 +47,11 @@ export function agUiTransport(input: string | URL, options: AgUiTransportOptions
 
   return {
     send(thread, signal) {
-      const request: AgUiInputOptions = { threadId, runId: runId() }
-      if (parentRunId !== undefined) request.parentRunId = parentRunId
-      if (tools !== undefined) request.tools = tools
-      if (context !== undefined) request.context = context
-      if (forwardedProps !== undefined) request.forwardedProps = forwardedProps
-      if (surfaceState !== undefined) request.surfaceState = surfaceState
-      if (resume !== undefined) request.resume = resume
+      const request = requestOptions(
+        { parentRunId, tools, context, forwardedProps, surfaceState, resume },
+        threadId,
+        runId(),
+      )
       const requestHeaders = new Headers(headers)
       requestHeaders.set('content-type', 'application/json')
       requestHeaders.set('accept', 'text/event-stream')

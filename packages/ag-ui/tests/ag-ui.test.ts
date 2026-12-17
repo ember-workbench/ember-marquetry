@@ -242,6 +242,15 @@ describe('createAgUiReader', () => {
     ).toMatchObject([{ type: 'spec', surfaceId: 'u' }])
   })
 
+  it('fails the run for an activity delta that is not a patch', () => {
+    expect(
+      read([
+        { type: 'ACTIVITY_SNAPSHOT', messageId: 'a1', activityType: 'web_search', content: {} },
+        { type: 'ACTIVITY_DELTA', messageId: 'a1', activityType: 'web_search', patch: 'no' },
+      ]).at(-1),
+    ).toEqual({ type: 'error', message: 'An ACTIVITY_DELTA does not hold patch operations' })
+  })
+
   it('converts a run error', () => {
     expect(read([{ type: 'RUN_ERROR', message: 'Failed', code: 'E1' }])).toEqual([
       { type: 'error', message: 'Failed', code: 'E1' },
