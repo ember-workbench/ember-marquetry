@@ -466,6 +466,22 @@ function parseJsonl(text: string, issues: string[]): unknown[] {
   return messages
 }
 
+/**
+ * Copies the messages of a list. A value that is not iterable gives the TypeError of a spread
+ * call, as before. The copy is not a spread call, so a long list does not fill the stack.
+ */
+function copyList(input: readonly unknown[]): unknown[] {
+  const method: unknown = (input as { [Symbol.iterator]?: unknown } | null | undefined)?.[
+    Symbol.iterator
+  ]
+  if (typeof method === 'function') {
+    return [...{ [Symbol.iterator]: () => method.call(input) as Iterator<unknown> }]
+  }
+  const sink: unknown[] = []
+  sink.push(...input)
+  return sink
+}
+
 /** Converts a list of messages, or JSONL text, to the spec of each surface. */
 export function convertA2ui(input: string | readonly unknown[]): {
   specs: Record<string, Spec>
@@ -473,7 +489,7 @@ export function convertA2ui(input: string | readonly unknown[]): {
 } {
   const converter = createA2uiConverter()
   const issues: string[] = []
-  const messages = typeof input === 'string' ? parseJsonl(input, issues) : [...input]
+  const messages = typeof input === 'string' ? parseJsonl(input, issues) : copyList(input)
   for (const message of messages) issues.push(...converter.push(message).issues)
   const specs: Record<string, Spec> = {}
   for (const id of converter.surfaceIds) specs[id] = converter.spec(id)!

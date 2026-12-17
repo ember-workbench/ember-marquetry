@@ -152,9 +152,9 @@ async function assertOk(response: Response): Promise<void> {
 }
 
 function isSse(response: Response, format: 'auto' | 'jsonl' | 'sse'): boolean {
-  if (format === 'sse') return true
+  // The header is read in each format, as before.
   const type = response.headers.get('content-type') ?? ''
-  return format === 'auto' && type.includes('text/event-stream')
+  return format === 'sse' || (format === 'auto' && type.includes('text/event-stream'))
 }
 
 async function* sseLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
