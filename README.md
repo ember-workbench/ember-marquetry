@@ -76,7 +76,7 @@ pnpm test:ember   # the Ember packages, in test-app
 pnpm test:guide   # the guide, in docs-app
 ```
 
-[CLAUDE.md](CLAUDE.md) has the rules for a change. The plan and the design decisions are in the
+[AGENTS.md](AGENTS.md) has the rules for a change. The plan and the design decisions are in the
 [knowledge base](https://ember-workbench.dev/marquetry/docs/index.html).
 
 ## License
