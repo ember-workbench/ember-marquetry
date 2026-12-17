@@ -56,6 +56,84 @@ const STRUCTURE = new Set([
   'finish-step',
 ])
 
+const dataEvent = (part: Part): AgentEvent => {
+  const event: AgentEvent = { type: 'data', name: part.type.slice(5), data: part.data }
+  if (typeof part.id === 'string') event.id = part.id
+  if (part.transient === true) event.transient = true
+  return event
+}
+
+const approvalRequest = (part: Part): AgentEvent => {
+  const event: AgentEvent = {
+    type: 'tool-approval-request',
+    toolCallId: text(part.toolCallId),
+    approvalId: text(part.approvalId),
+  }
+  if (typeof part.reason === 'string') event.reason = part.reason
+  return event
+}
+
+const abortEvent = (part: Part): AgentEvent => {
+  const event: AgentEvent = { type: 'finish', aborted: true }
+  if (typeof part.reason === 'string') event.reason = part.reason
+  return event
+}
+
+const toolResult = (part: Part, error: string): AgentEvent => ({
+  type: 'tool-result',
+  toolCallId: text(part.toolCallId),
+  error,
+})
+
+/** The parts that convert to one event, with no state. */
+const CONVERTERS = new Map<string, (part: Part) => AgentEvent[]>([
+  ['start', part => [{ type: 'run-start', messageId: text(part.messageId) }]],
+  [
+    'reasoning-delta',
+    part => [{ type: 'reasoning', messageId: text(part.id), delta: text(part.delta) }],
+  ],
+  [
+    'tool-input-start',
+    part => [
+      { type: 'tool-call-start', toolCallId: text(part.toolCallId), toolName: text(part.toolName) },
+    ],
+  ],
+  [
+    'tool-input-delta',
+    part => [
+      {
+        type: 'tool-call-delta',
+        toolCallId: text(part.toolCallId),
+        delta: text(part.inputTextDelta),
+      },
+    ],
+  ],
+  [
+    'tool-input-available',
+    part => [
+      {
+        type: 'tool-call',
+        toolCallId: text(part.toolCallId),
+        toolName: text(part.toolName),
+        input: part.input,
+      },
+    ],
+  ],
+  [
+    'tool-output-available',
+    part => [{ type: 'tool-result', toolCallId: text(part.toolCallId), output: part.output }],
+  ],
+  ['tool-output-error', part => [toolResult(part, text(part.errorText) || 'The tool failed')]],
+  ['tool-output-denied', part => [toolResult(part, 'The user denied the tool call')]],
+  ['tool-approval-request', part => [approvalRequest(part)]],
+  [
+    'error',
+    part => [{ type: 'error', message: text(part.errorText) || 'The stream reported an error' }],
+  ],
+  ['finish', () => [{ type: 'finish' }]],
+  ['abort', part => [abortEvent(part)]],
+])
+
 /**
  * Reads the parts of a Vercel AI SDK UI message stream (the `x-vercel-ai-ui-message-stream: v1`
  * protocol), and gives agent events. It does not need the `ai` package.
@@ -87,70 +165,29 @@ export function createAiSdkReader(options: AiSdkReaderOptions = {}): AiSdkReader
     return stream ? fromMixed(id, stream.end()) : []
   }
 
+  function specParts(part: Part): AgentEvent[] {
+    const ops = patchOpsOf(part.data)
+    if (!ops) return [streamError({ message: `A ${specType} part does not hold patch operations` })]
+    const surfaceId = text(part.id) || defaultSurface
+    return ops.map(op => ({ type: 'spec', surfaceId, op }))
+  }
+
+  function convert(part: Part): AgentEvent[] {
+    if (part.type === 'text-delta') return textDelta(text(part.id), text(part.delta))
+    if (part.type === 'text-end') return endText(text(part.id))
+    const known = CONVERTERS.get(part.type)
+    if (known) return known(part)
+    if (part.type === specType) return specParts(part)
+    if (part.type.startsWith('data-')) return [dataEvent(part)]
+    return [unconverted(part)]
+  }
+
   function push(input: unknown): AgentEvent[] {
     if (typeof input !== 'object' || input === null) return [unconverted(input)]
     const part = input as Part
     if (typeof part.type !== 'string') return [unconverted(input)]
     if (STRUCTURE.has(part.type)) return []
-    const toolCallId = text(part.toolCallId)
-
-    switch (part.type) {
-      case 'start':
-        return [{ type: 'run-start', messageId: text(part.messageId) }]
-      case 'text-delta':
-        return textDelta(text(part.id), text(part.delta))
-      case 'text-end':
-        return endText(text(part.id))
-      case 'reasoning-delta':
-        return [{ type: 'reasoning', messageId: text(part.id), delta: text(part.delta) }]
-      case 'tool-input-start':
-        return [{ type: 'tool-call-start', toolCallId, toolName: text(part.toolName) }]
-      case 'tool-input-delta':
-        return [{ type: 'tool-call-delta', toolCallId, delta: text(part.inputTextDelta) }]
-      case 'tool-input-available':
-        return [{ type: 'tool-call', toolCallId, toolName: text(part.toolName), input: part.input }]
-      case 'tool-output-available':
-        return [{ type: 'tool-result', toolCallId, output: part.output }]
-      case 'tool-output-error':
-        return [
-          { type: 'tool-result', toolCallId, error: text(part.errorText) || 'The tool failed' },
-        ]
-      case 'tool-output-denied':
-        return [{ type: 'tool-result', toolCallId, error: 'The user denied the tool call' }]
-      case 'tool-approval-request': {
-        const event: AgentEvent = {
-          type: 'tool-approval-request',
-          toolCallId,
-          approvalId: text(part.approvalId),
-        }
-        if (typeof part.reason === 'string') event.reason = part.reason
-        return [event]
-      }
-      case 'error':
-        return [{ type: 'error', message: text(part.errorText) || 'The stream reported an error' }]
-      case 'finish':
-        return [{ type: 'finish' }]
-      case 'abort': {
-        const event: AgentEvent = { type: 'finish', aborted: true }
-        if (typeof part.reason === 'string') event.reason = part.reason
-        return [event]
-      }
-    }
-
-    if (part.type === specType) {
-      const ops = patchOpsOf(part.data)
-      if (!ops)
-        return [streamError({ message: `A ${specType} part does not hold patch operations` })]
-      const surfaceId = text(part.id) || defaultSurface
-      return ops.map(op => ({ type: 'spec', surfaceId, op }))
-    }
-    if (part.type.startsWith('data-')) {
-      const event: AgentEvent = { type: 'data', name: part.type.slice(5), data: part.data }
-      if (typeof part.id === 'string') event.id = part.id
-      if (part.transient === true) event.transient = true
-      return [event]
-    }
-    return [unconverted(part)]
+    return convert(part)
   }
 
   return {
