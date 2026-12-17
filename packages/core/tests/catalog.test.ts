@@ -327,6 +327,89 @@ describe('catalog.repair', () => {
     expect(out.issues).toEqual([])
   })
 
+  it('removes the children of a component that accepts none', () => {
+    const out = catalog.repair(
+      spec({
+        root: { type: 'Text', props: { text: 'a' }, children: ['a', 'b'] },
+        a: { type: 'Text', props: { text: 'a' } },
+        b: { type: 'Text', props: { text: 'b' } },
+      }),
+    )
+    expect(out.spec.elements.root.children).toEqual([])
+    expect(out.repairs).toEqual([
+      { kind: 'removed-child', elementId: 'root', child: 'a' },
+      { kind: 'removed-child', elementId: 'root', child: 'b' },
+    ])
+  })
+
+  it('removes a slot that the component does not have, and keeps the others', () => {
+    const out = catalog.repair(
+      spec({
+        root: { type: 'Page', props: { title: 'x' }, slots: { body: ['a'], footer: ['a'] } },
+        a: { type: 'Text', props: { text: 'a' } },
+      }),
+    )
+    expect(out.spec.elements.root.slots).toEqual({ body: ['a'] })
+    expect(out.repairs).toEqual([{ kind: 'removed-slot', elementId: 'root', slot: 'footer' }])
+  })
+
+  it('removes the ids of a slot that do not exist, and a slot that is not a list', () => {
+    const out = catalog.repair(
+      spec({
+        root: {
+          type: 'Page',
+          props: { title: 'x' },
+          slots: { body: ['a', 'gone'], header: 'a' as unknown as string[] },
+        },
+        a: { type: 'Text', props: { text: 'a' } },
+      }),
+    )
+    expect(out.spec.elements.root.slots).toEqual({ body: ['a'], header: [] })
+    expect(out.repairs).toEqual([{ kind: 'removed-child', elementId: 'root', child: 'gone' }])
+  })
+
+  it('keeps a child that has not arrived while the stream is open', () => {
+    const s = spec({ root: { type: 'Stack', children: ['later'] } })
+    const out = catalog.repair(s, { partial: true })
+    expect(out.spec).toBe(s)
+    expect(out.repairs).toEqual([])
+  })
+
+  it('keeps the other actions of an event after it removes one', () => {
+    const out = catalog.repair(
+      spec({
+        root: {
+          type: 'Button',
+          props: { label: 'x' },
+          on: { press: [{ action: 'deleteAll' }, { action: 'refresh' }] },
+        },
+      }),
+    )
+    expect(out.spec.elements.root.on).toEqual({ press: [{ action: 'refresh' }] })
+    expect(out.repairs).toEqual([
+      { kind: 'removed-action', elementId: 'root', event: 'press', action: 'deleteAll' },
+    ])
+  })
+
+  it('drops an event when no action of it stays', () => {
+    const out = catalog.repair(
+      spec({
+        root: { type: 'Button', props: { label: 'x' }, on: { press: { action: 'nope' } } },
+      }),
+    )
+    expect(out.spec.elements.root.on).toStrictEqual({})
+    expect(out.repairs).toEqual([
+      { kind: 'removed-action', elementId: 'root', event: 'press', action: 'nope' },
+    ])
+  })
+
+  it('keeps an event that is a single known call', () => {
+    const s = spec({
+      root: { type: 'Button', props: { label: 'x' }, on: { press: { action: 'refresh' } } },
+    })
+    expect(catalog.repair(s).spec).toBe(s)
+  })
+
   it('does not change the input', () => {
     const s = spec({ root: { type: 'Text', props: { text: 'a', colour: 'red' } } })
     catalog.repair(s)

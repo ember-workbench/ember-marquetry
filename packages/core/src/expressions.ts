@@ -54,6 +54,29 @@ function fillTemplate(template: string, scope: Scope): string {
   })
 }
 
+type Reader = (value: Record<string, unknown>, scope: Scope) => unknown
+
+/** How to read each expression key. The first key that the object has is the one that counts. */
+const READERS: readonly (readonly [string, Reader])[] = [
+  ['$state', (value, scope) => safeGetAt(scope.state, value.$state)],
+  ['$bind', (value, scope) => safeGetAt(scope.state, value.$bind)],
+  ['$item', (value, scope) => safeGetAt(scope.item, value.$item)],
+  ['$bindItem', (value, scope) => safeGetAt(scope.item, value.$bindItem)],
+  ['$index', (_value, scope) => scope.index],
+  [
+    '$cond',
+    (value, scope) => {
+      const branch = evaluate(value.$cond as Condition, scope) ? value.$then : value.$else
+      return resolve(branch, scope)
+    },
+  ],
+  [
+    '$template',
+    (value, scope) =>
+      typeof value.$template === 'string' ? fillTemplate(value.$template, scope) : undefined,
+  ],
+]
+
 /**
  * Resolves a value from a spec against a scope. Expressions are data: this function reads the
  * state and never runs code from the model.
@@ -62,18 +85,8 @@ export function resolve(value: unknown, scope: Scope): unknown {
   if (Array.isArray(value)) return value.map(item => resolve(item, scope))
   if (!isPlainObject(value)) return value
 
-  if (Object.hasOwn(value, '$state')) return safeGetAt(scope.state, value.$state)
-  if (Object.hasOwn(value, '$bind')) return safeGetAt(scope.state, value.$bind)
-  if (Object.hasOwn(value, '$item')) return safeGetAt(scope.item, value.$item)
-  if (Object.hasOwn(value, '$bindItem')) return safeGetAt(scope.item, value.$bindItem)
-  if (Object.hasOwn(value, '$index')) return scope.index
-  if (Object.hasOwn(value, '$cond')) {
-    const branch = evaluate(value.$cond as Condition, scope) ? value.$then : value.$else
-    return resolve(branch, scope)
-  }
-  if (Object.hasOwn(value, '$template')) {
-    return typeof value.$template === 'string' ? fillTemplate(value.$template, scope) : undefined
-  }
+  const reader = READERS.find(([key]) => Object.hasOwn(value, key))
+  if (reader) return reader[1](value, scope)
 
   const out: Record<string, unknown> = {}
   for (const [key, item] of Object.entries(value)) out[key] = resolve(item, scope)
@@ -127,24 +140,32 @@ function equal(pair: unknown, scope: Scope): boolean {
   return resolve(pair[0], scope) === resolve(pair[1], scope)
 }
 
+type Operator = (operand: unknown, scope: Scope) => boolean
+
+/** The operators with two values. The first key that the condition has is the one that counts. */
+const COMPARISONS: readonly (readonly [string, Operator])[] = [
+  ['eq', (pair, scope) => equal(pair, scope)],
+  ['neq', (pair, scope) => !equal(pair, scope)],
+  ['gt', (pair, scope) => ordered(pair, scope, (a, b) => a > b)],
+  ['gte', (pair, scope) => ordered(pair, scope, (a, b) => a >= b)],
+  ['lt', (pair, scope) => ordered(pair, scope, (a, b) => a < b)],
+  ['lte', (pair, scope) => ordered(pair, scope, (a, b) => a <= b)],
+]
+
+function evaluateLogic(c: Record<string, unknown>, scope: Scope): boolean {
+  if (Array.isArray(c.and)) return c.and.every(item => evaluate(item as Condition, scope))
+  if (Array.isArray(c.or)) return c.or.some(item => evaluate(item as Condition, scope))
+  if (Object.hasOwn(c, 'not')) return !evaluate(c.not as Condition, scope)
+  return Boolean(resolve(c, scope))
+}
+
 /** Evaluates a condition. A condition that does not exist is true. */
 export function evaluate(condition: Condition | undefined, scope: Scope): boolean {
   if (condition === undefined) return true
   if (!isPlainObject(condition)) return Boolean(condition)
   const c: Record<string, unknown> = condition
 
-  if (Object.hasOwn(c, 'eq')) return equal(c.eq, scope)
-  if (Object.hasOwn(c, 'neq')) return !equal(c.neq, scope)
-  if (Object.hasOwn(c, 'gt')) return ordered(c.gt, scope, (a, b) => a > b)
-  if (Object.hasOwn(c, 'gte')) return ordered(c.gte, scope, (a, b) => a >= b)
-  if (Object.hasOwn(c, 'lt')) return ordered(c.lt, scope, (a, b) => a < b)
-  if (Object.hasOwn(c, 'lte')) return ordered(c.lte, scope, (a, b) => a <= b)
-  if (Array.isArray(c.and)) {
-    return c.and.every(item => evaluate(item as Condition, scope))
-  }
-  if (Array.isArray(c.or)) {
-    return c.or.some(item => evaluate(item as Condition, scope))
-  }
-  if (Object.hasOwn(c, 'not')) return !evaluate(c.not as Condition, scope)
-  return Boolean(resolve(c, scope))
+  const comparison = COMPARISONS.find(([key]) => Object.hasOwn(c, key))
+  if (comparison) return comparison[1](c[comparison[0]], scope)
+  return evaluateLogic(c, scope)
 }

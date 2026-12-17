@@ -27,6 +27,29 @@ function safeKey(key: string): string {
   return key
 }
 
+function setInArray(doc: unknown[], segments: string[], value: unknown, insert: boolean) {
+  const [key, ...rest] = segments as [string, ...string[]]
+  const last = rest.length === 0
+  const index = arrayIndex(key, doc.length, last)
+  const copy = doc.slice()
+  if (!last) copy[index] = setIn(doc[index], rest, value, insert)
+  else if (insert) copy.splice(index, 0, value)
+  else copy[index] = value
+  return copy
+}
+
+function setInObject(
+  doc: Record<string, unknown>,
+  segments: string[],
+  value: unknown,
+  insert: boolean,
+) {
+  const [key, ...rest] = segments as [string, ...string[]]
+  safeKey(key)
+  const child = Object.hasOwn(doc, key) ? doc[key] : undefined
+  return { ...doc, [key]: setIn(child, rest, value, insert) }
+}
+
 /**
  * Writes `value` at `segments` and returns a new document. Branches that the write does not
  * touch keep their identity. A parent that does not exist becomes an object: models often
@@ -35,25 +58,13 @@ function safeKey(key: string): string {
 function setIn(doc: unknown, segments: string[], value: unknown, insert: boolean): unknown {
   if (segments.length === 0) return value
   const [key, ...rest] = segments as [string, ...string[]]
-  const last = rest.length === 0
 
-  if (Array.isArray(doc)) {
-    const index = arrayIndex(key, doc.length, last)
-    const copy = doc.slice()
-    if (!last) copy[index] = setIn(doc[index], rest, value, insert)
-    else if (insert) copy.splice(index, 0, value)
-    else copy[index] = value
-    return copy
-  }
+  if (Array.isArray(doc)) return setInArray(doc, segments, value, insert)
   if (doc === undefined || doc === null) {
-    if (key === '-' && last) return [value]
+    if (key === '-' && rest.length === 0) return [value]
     return { [safeKey(key)]: setIn(undefined, rest, value, insert) }
   }
-  if (isPlainObject(doc)) {
-    safeKey(key)
-    const child = Object.hasOwn(doc, key) ? doc[key] : undefined
-    return { ...doc, [key]: setIn(child, rest, value, insert) }
-  }
+  if (isPlainObject(doc)) return setInObject(doc, segments, value, insert)
   throw new PatchError(`Cannot write "${key}" on a value that is not an object or an array`)
 }
 
@@ -102,6 +113,23 @@ function pointerOf(op: PatchOp, field: 'path' | 'from'): string[] {
   }
 }
 
+function transfer(doc: unknown, op: Extract<PatchOp, { from: string }>): unknown {
+  const from = pointerOf(op, 'from')
+  const path = pointerOf(op, 'path')
+  const value = getAt(doc, op.from)
+  if (value === undefined) throw new PatchError(`The path "${op.from}" does not exist`)
+  const base = op.op === 'move' ? removeIn(doc, from) : doc
+  return setIn(base, path, value, true)
+}
+
+function testValue(doc: unknown, op: Extract<PatchOp, { value: unknown }>): unknown {
+  pointerOf(op, 'path')
+  if (!deepEqual(getAt(doc, op.path), op.value)) {
+    throw new PatchError(`The test of "${op.path}" failed`)
+  }
+  return doc
+}
+
 /**
  * Applies one RFC 6902 operation and returns the new document. The input does not change.
  *
@@ -121,21 +149,10 @@ export function applyPatch(doc: unknown, op: PatchOp): unknown {
       return removeIn(doc, segments)
     }
     case 'move':
-    case 'copy': {
-      const from = pointerOf(op, 'from')
-      const path = pointerOf(op, 'path')
-      const value = getAt(doc, op.from)
-      if (value === undefined) throw new PatchError(`The path "${op.from}" does not exist`)
-      const base = op.op === 'move' ? removeIn(doc, from) : doc
-      return setIn(base, path, value, true)
-    }
-    case 'test': {
-      pointerOf(op, 'path')
-      if (!deepEqual(getAt(doc, op.path), op.value)) {
-        throw new PatchError(`The test of "${op.path}" failed`)
-      }
-      return doc
-    }
+    case 'copy':
+      return transfer(doc, op)
+    case 'test':
+      return testValue(doc, op)
     default:
       throw new PatchError(`"${String((op as { op: unknown }).op)}" is not a patch operation`)
   }

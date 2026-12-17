@@ -98,6 +98,43 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
     heldFence = null
   }
 
+  function completePlain(events: StreamEvent[], source: string, op: PatchOp | undefined) {
+    if (source.trim() === '' || FENCE.test(source)) return
+    if (op) applyLine(events, source, op)
+    else fail(events, 'The line is not a JSON patch operation', source)
+  }
+
+  /** Mixed mode: a fence line, or a blank line between a fence and its patches. */
+  function completeFence(events: StreamEvent[], text: string) {
+    if (inPatchFence) {
+      inPatchFence = false
+      return
+    }
+    releaseFence(events)
+    heldFence = text
+  }
+
+  function completeMixed(
+    events: StreamEvent[],
+    { source, newline }: { source: string; newline: string },
+    op: PatchOp | undefined,
+  ) {
+    if (op) {
+      if (heldFence !== null) inPatchFence = true
+      heldFence = null
+      applyLine(events, source, op)
+    } else if (PATCH_START.test(source)) {
+      fail(events, 'The line is not a JSON patch operation', source)
+    } else if (FENCE.test(source)) {
+      completeFence(events, source + newline)
+    } else if (source.trim() === '' && (heldFence !== null || inPatchFence)) {
+      // A blank line between a fence and its patches.
+    } else {
+      releaseFence(events)
+      events.push({ type: 'text', text: source + newline })
+    }
+  }
+
   function completeLine(events: StreamEvent[], raw: string, newline: string) {
     line++
     const source = raw.replace(/\r$/, '')
@@ -108,32 +145,8 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
       return
     }
     const op = source.trim().startsWith('{') ? parsePatch(source) : undefined
-
-    if (!mixed) {
-      if (source.trim() === '' || FENCE.test(source)) return
-      if (op) applyLine(events, source, op)
-      else fail(events, 'The line is not a JSON patch operation', source)
-      return
-    }
-
-    if (op) {
-      if (heldFence !== null) inPatchFence = true
-      heldFence = null
-      applyLine(events, source, op)
-    } else if (PATCH_START.test(source)) {
-      fail(events, 'The line is not a JSON patch operation', source)
-    } else if (FENCE.test(source)) {
-      if (inPatchFence) inPatchFence = false
-      else {
-        releaseFence(events)
-        heldFence = source + newline
-      }
-    } else if (source.trim() === '' && (heldFence !== null || inPatchFence)) {
-      // A blank line between a fence and its patches.
-    } else {
-      releaseFence(events)
-      events.push({ type: 'text', text: source + newline })
-    }
+    if (mixed) completeMixed(events, { source, newline }, op)
+    else completePlain(events, source, op)
   }
 
   /** Mixed mode: sends the start of a line as text when the line cannot be a patch or a fence. */
