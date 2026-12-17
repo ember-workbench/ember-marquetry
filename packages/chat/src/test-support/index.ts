@@ -298,7 +298,9 @@ export function scriptedTransport(replies: readonly AgentEvent[][] = []): Script
       if (!item) {
         await new Promise<void>(resolve => (wake = resolve))
         wake = undefined
-      } else if ('event' in item) yield item.event
+        continue
+      }
+      if ('event' in item) yield item.event
       else if ('error' in item) throw item.error
       else return
     }
