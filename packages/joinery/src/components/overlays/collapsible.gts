@@ -12,7 +12,7 @@ export const Collapsible: TOC<SignatureOf<OverlaysDefinitions, 'Collapsible'>> =
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
     @disabled={{@props.disabled}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |collapsible|
   >

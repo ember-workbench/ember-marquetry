@@ -18,19 +18,19 @@ export function controlled<T>(
 }
 
 /**
- * Writes a new value to the state of a bound prop, then starts the actions of an event. Use
- * it with `fn`: `@onValueChange={{fn change @update @emit "value" "change"}}`.
+ * Gives a function that writes a new value to the state of a bound prop, then starts the actions
+ * of an event. Use it as a helper: `@onValueChange={{change @update @emit "value" "change"}}`.
  */
-// skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
 export function change(
   update: Args['update'],
   emit: Args['emit'],
   prop: string,
   event: string,
-  value: unknown,
-): void {
-  update(prop, value)
-  void emit(event, value)
+): (value: unknown) => void {
+  return (value: unknown) => {
+    update(prop, value)
+    void emit(event, value)
+  }
 }
 
 /** Starts the actions of an event. Use it with `fn` for a DOM event: the event is not a detail. */

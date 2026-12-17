@@ -38,7 +38,7 @@ export const InputOTP: TOC<SignatureOf<InputsDefinitions, 'InputOTP'>> = <templa
       @pattern={{patternOf @props.pattern}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       @onComplete={{fn send @emit "complete"}}
       as |otp|
     >

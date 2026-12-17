@@ -13,7 +13,7 @@ export const Sheet: TOC<Signature<'Sheet'>> = <template>
     @name={{@id}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |sheet|
   >
@@ -37,7 +37,7 @@ export const Drawer: TOC<Signature<'Drawer'>> = <template>
     @direction={{@props.direction}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |drawer|
   >

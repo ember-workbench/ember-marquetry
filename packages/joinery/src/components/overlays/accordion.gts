@@ -42,7 +42,7 @@ export class Accordion extends Component<Signature<'Accordion'>> {
       @disabled={{@props.disabled}}
       @value={{this.value}}
       @defaultValue={{this.defaultValue}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       ...attributes
       as |accordion|
     >

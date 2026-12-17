@@ -23,7 +23,7 @@ export const Select: TOC<SignatureOf<InputsDefinitions, 'Select'>> = <template>
       @required={{@props.required}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |select|
     >
       <select.Trigger

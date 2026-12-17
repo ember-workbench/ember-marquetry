@@ -28,7 +28,7 @@ export class Command extends Component<SignatureOf<MenusDefinitions, 'Command'>>
     <JoineryCommand
       @name={{@id}}
       @label={{this.label}}
-      @onSelect={{fn change @update @emit "selected" "select"}}
+      @onSelect={{change @update @emit "selected" "select"}}
       ...attributes
       as |command|
     >

@@ -27,7 +27,7 @@ export const Checkbox: TOC<SignatureOf<InputsDefinitions, 'Checkbox'>> = <templa
       @required={{@props.required}}
       @checked={{controlled @bindings "checked" @props.checked false}}
       @defaultChecked={{@props.checked}}
-      @onCheckedChange={{fn change @update @emit "checked" "change"}}
+      @onCheckedChange={{change @update @emit "checked" "change"}}
     />
   </ControlField>
 </template>

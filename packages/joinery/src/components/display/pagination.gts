@@ -44,7 +44,7 @@ export class Pagination extends Component<SignatureOf<DisplayDefinitions, 'Pagin
     // A move to the page before the first or after the last does nothing.
     if (page < 1 || page > this.args.props.pageCount || page === this.page) return
     this.own = page
-    change(this.args.update, this.args.emit, 'page', 'change', page)
+    change(this.args.update, this.args.emit, 'page', 'change')(page)
   }
 
   <template>

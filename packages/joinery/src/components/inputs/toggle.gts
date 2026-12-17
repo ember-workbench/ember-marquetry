@@ -15,7 +15,7 @@ export const Toggle: TOC<SignatureOf<InputsDefinitions, 'Toggle'>> = <template>
       @name={{@id}}
       @pressed={{controlled @bindings "pressed" @props.pressed false}}
       @defaultPressed={{@props.pressed}}
-      @onPressedChange={{fn change @update @emit "pressed" "change"}}
+      @onPressedChange={{change @update @emit "pressed" "change"}}
       aria-label={{if @props.hideLabel @props.label}}
       ...attributes
     >

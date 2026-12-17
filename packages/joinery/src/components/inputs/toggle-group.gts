@@ -40,7 +40,7 @@ export const ToggleGroup: TOC<SignatureOf<InputsDefinitions, 'ToggleGroup'>> = <
         @disabled={{@props.disabled}}
         @value={{controlled @bindings "value" (multiple @props.value) NONE}}
         @defaultValue={{multiple @props.value}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
         as |group|
       >
         {{#each @props.options as |option|}}
@@ -63,7 +63,7 @@ export const ToggleGroup: TOC<SignatureOf<InputsDefinitions, 'ToggleGroup'>> = <
         @disabled={{@props.disabled}}
         @value={{controlled @bindings "value" (single @props.value) ""}}
         @defaultValue={{single @props.value}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
         as |group|
       >
         {{#each @props.options as |option|}}

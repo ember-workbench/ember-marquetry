@@ -27,7 +27,7 @@ export const NativeSelect: TOC<SignatureOf<InputsDefinitions, 'NativeSelect'>> =
       @size={{@props.size}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |select|
     >
       {{#if @props.placeholder}}<select.Option @value="">{{@props.placeholder}}</select.Option>{{/if}}

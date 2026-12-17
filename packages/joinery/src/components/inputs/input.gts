@@ -29,7 +29,7 @@ export const Input: TOC<SignatureOf<InputsDefinitions, 'Input'>> = <template>
       @name={{@id}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
     />
   </ControlField>
 </template>

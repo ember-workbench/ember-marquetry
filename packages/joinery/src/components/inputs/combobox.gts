@@ -40,7 +40,7 @@ export class Combobox extends Component<SignatureOf<InputsDefinitions, 'Combobox
         @itemToStringLabel={{this.labelOf}}
         @value={{controlled @bindings "value" @props.value null}}
         @defaultValue={{@props.value}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
         @disabled={{@props.disabled}}
         @required={{@props.required}}
         @name={{@id}}

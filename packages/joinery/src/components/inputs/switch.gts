@@ -28,7 +28,7 @@ export const Switch: TOC<SignatureOf<InputsDefinitions, 'Switch'>> = <template>
       @required={{@props.required}}
       @checked={{controlled @bindings "checked" @props.checked false}}
       @defaultChecked={{@props.checked}}
-      @onCheckedChange={{fn change @update @emit "checked" "change"}}
+      @onCheckedChange={{change @update @emit "checked" "change"}}
     />
   </ControlField>
 </template>

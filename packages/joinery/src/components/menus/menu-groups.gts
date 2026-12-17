@@ -35,7 +35,7 @@ export const MenuGroups: TOC<MenuGroupsSignature> = <template>
         <@menu.Item
           @disabled={{item.disabled}}
           @variant={{item.variant}}
-          @onSelect={{fn change @update @emit "selected" "select" item.value}}
+          @onSelect={{fn (change @update @emit "selected" "select") item.value}}
         >
           {{#let (resolveIcon item.icon) as |icon|}}
             {{#if icon}}<Icon @icon={{icon}} />{{/if}}

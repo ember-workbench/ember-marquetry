@@ -9,7 +9,7 @@ export const Rating: TOC<SignatureOf<DisplayDefinitions, 'Rating'>> = <template>
   <JoineryRating
     @value={{controlled @bindings "value" @props.value 0}}
     @defaultValue={{@props.value}}
-    @onValueChange={{fn change @update @emit "value" "change"}}
+    @onValueChange={{change @update @emit "value" "change"}}
     @max={{@props.max}}
     @step={{@props.step}}
     @readonly={{@props.readonly}}

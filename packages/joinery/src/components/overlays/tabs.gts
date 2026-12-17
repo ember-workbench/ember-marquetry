@@ -38,7 +38,7 @@ export class Tabs extends Component<Signature<'Tabs'>> {
       @orientation={{@props.orientation}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{this.defaultValue}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       ...attributes
       as |tabs|
     >

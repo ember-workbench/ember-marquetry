@@ -32,7 +32,7 @@ export const Slider: TOC<SignatureOf<InputsDefinitions, 'Slider'>> = <template>
       @getThumbLabel={{thumbLabel @props.label}}
       @value={{controlled @bindings "value" @props.value 0}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
     />
   </ControlField>
 </template>

@@ -29,7 +29,7 @@ export const RadioGroup: TOC<SignatureOf<InputsDefinitions, 'RadioGroup'>> = <te
       @orientation={{@props.orientation}}
       @value={{controlled @bindings "value" @props.value null}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |group|
     >
       {{#each @props.options as |option|}}
