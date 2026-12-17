@@ -41,39 +41,58 @@ export function buildCsp(
     frameDomains: [],
     baseUriDomains: [],
   } as Required<UiCsp>
-  for (const key of KEYS) {
-    const list: unknown = declared[key]
-    if (list === undefined) continue
-    if (!Array.isArray(list)) {
-      issues.push(`csp.${key} is not a list`)
-      continue
-    }
-    for (const source of list) {
-      if (typeof source !== 'string' || !isCspSource(source)) {
-        issues.push(`csp.${key}: ${JSON.stringify(source)} is not a valid source`)
-      } else if (!approve(source, key)) {
-        issues.push(`csp.${key}: the host does not approve ${source}`)
-      } else if (!csp[key].includes(source)) {
-        csp[key].push(source)
-      }
+  const sink = { csp, approve, issues }
+  for (const key of KEYS) collectDomains(key, declared[key], sink)
+  return { policy: policyOf(csp), csp, issues }
+}
+
+interface DomainSink {
+  csp: Required<UiCsp>
+  approve: (source: string, key: (typeof KEYS)[number]) => boolean
+  issues: string[]
+}
+
+/** Checks the domains of one key and adds the accepted ones to `csp`. */
+function collectDomains(
+  key: (typeof KEYS)[number],
+  list: unknown,
+  { csp, approve, issues }: DomainSink,
+): void {
+  if (list === undefined) return
+  if (!Array.isArray(list)) {
+    issues.push(`csp.${key} is not a list`)
+    return
+  }
+  for (const source of list) {
+    if (typeof source !== 'string' || !isCspSource(source)) {
+      issues.push(`csp.${key}: ${JSON.stringify(source)} is not a valid source`)
+    } else if (!approve(source, key)) {
+      issues.push(`csp.${key}: the host does not approve ${source}`)
+    } else if (!csp[key].includes(source)) {
+      csp[key].push(source)
     }
   }
-  const list = (base: string, extra: string[]) => [base, ...extra].filter(Boolean).join(' ')
+}
+
+const joinSources = (base: string, extra: string[]) => [base, ...extra].filter(Boolean).join(' ')
+const orDefault = (domains: string[], fallback: string) =>
+  domains.length ? domains.join(' ') : fallback
+
+function policyOf(csp: Required<UiCsp>): string {
   const resources = csp.resourceDomains
-  const policy = [
+  return [
     "default-src 'none'",
-    `script-src ${list("'self' 'unsafe-inline'", resources)}`,
-    `style-src ${list("'self' 'unsafe-inline'", resources)}`,
-    `img-src ${list("'self' data:", resources)}`,
-    `font-src ${list("'self'", resources)}`,
-    `media-src ${list("'self' data:", resources)}`,
-    `connect-src ${csp.connectDomains.length ? csp.connectDomains.join(' ') : "'none'"}`,
-    `frame-src ${csp.frameDomains.length ? csp.frameDomains.join(' ') : "'none'"}`,
-    `base-uri ${csp.baseUriDomains.length ? csp.baseUriDomains.join(' ') : "'self'"}`,
+    `script-src ${joinSources("'self' 'unsafe-inline'", resources)}`,
+    `style-src ${joinSources("'self' 'unsafe-inline'", resources)}`,
+    `img-src ${joinSources("'self' data:", resources)}`,
+    `font-src ${joinSources("'self'", resources)}`,
+    `media-src ${joinSources("'self' data:", resources)}`,
+    `connect-src ${orDefault(csp.connectDomains, "'none'")}`,
+    `frame-src ${orDefault(csp.frameDomains, "'none'")}`,
+    `base-uri ${orDefault(csp.baseUriDomains, "'self'")}`,
     "object-src 'none'",
     "form-action 'none'",
   ].join('; ')
-  return { policy, csp, issues }
 }
 
 /**

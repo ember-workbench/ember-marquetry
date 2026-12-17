@@ -7,7 +7,7 @@ import {
   SANDBOX_RESOURCE_READY,
   type PermissionName,
 } from './shared'
-import type { UiCsp } from './types'
+import type { JsonRpcMessage, UiCsp } from './types'
 
 export interface SandboxProxyConfig {
   /** The origins of the host pages that can use this proxy. The proxy drops other messages. */
@@ -36,6 +36,23 @@ interface ProxyEnv {
  * is never on: the app has an opaque origin, so it cannot script this page, which has no CSP.
  */
 const EXTRA_FLAGS = new Set(['allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads'])
+
+function sandboxFlags(requested: unknown): string[] {
+  const flags = ['allow-scripts']
+  if (typeof requested === 'string') {
+    for (const flag of requested.split(/\s+/)) {
+      if (EXTRA_FLAGS.has(flag) && !flags.includes(flag)) flags.push(flag)
+    }
+  }
+  return flags
+}
+
+function allowFeatures(value: unknown): string[] {
+  const permissions = (value ?? {}) as Record<string, unknown>
+  return (Object.keys(PERMISSION_FEATURES) as PermissionName[])
+    .filter(name => permissions[name] !== undefined)
+    .map(name => PERMISSION_FEATURES[name])
+}
 
 /**
  * Runs the sandbox proxy of the MCP Apps spec, in a page on an origin that is not the origin of
@@ -72,16 +89,8 @@ export function runSandboxProxy(
     meta.httpEquiv = 'Content-Security-Policy'
     meta.content = `frame-src ${csp.frameDomains.length ? csp.frameDomains.join(' ') : "'none'"}`
     env.document.head.appendChild(meta)
-    const flags = ['allow-scripts']
-    if (typeof params.sandbox === 'string') {
-      for (const flag of params.sandbox.split(/\s+/)) {
-        if (EXTRA_FLAGS.has(flag) && !flags.includes(flag)) flags.push(flag)
-      }
-    }
-    const permissions = (params.permissions ?? {}) as Record<string, unknown>
-    const allow = (Object.keys(PERMISSION_FEATURES) as PermissionName[])
-      .filter(name => permissions[name] !== undefined)
-      .map(name => PERMISSION_FEATURES[name])
+    const flags = sandboxFlags(params.sandbox)
+    const allow = allowFeatures(params.permissions)
 
     const frame = env.document.createElement('iframe')
     frame.setAttribute('sandbox', flags.join(' '))
@@ -100,28 +109,36 @@ export function runSandboxProxy(
     app = frame
   }
 
+  const isSandboxMethod = (method: string | undefined) =>
+    method?.startsWith('ui/notifications/sandbox-') === true
+
+  function fromHost(data: JsonRpcMessage, method: string | undefined, origin: string) {
+    if (method === SANDBOX_RESOURCE_READY) {
+      if (app) return
+      hostOrigin = origin
+      createApp(('params' in data && data.params) || {})
+      return
+    }
+    if (isSandboxMethod(method)) return
+    // The app has an opaque origin, so only "*" reaches it. The target window is fixed.
+    if (app && bridged && origin === hostOrigin) app.contentWindow?.postMessage(data, '*')
+  }
+
+  function fromApp(data: JsonRpcMessage, method: string | undefined) {
+    // The app must not send the messages of the proxy.
+    if (isSandboxMethod(method)) return
+    if (hostOrigin) win.parent.postMessage(data, hostOrigin)
+  }
+
   function onMessage(event: MessageEvent) {
     const data: unknown = event.data
     if (!isJsonRpc(data)) return
     const method = 'method' in data ? data.method : undefined
 
     if (event.source === win.parent && origins.includes(event.origin)) {
-      if (method === SANDBOX_RESOURCE_READY) {
-        if (app) return
-        hostOrigin = event.origin
-        createApp(('params' in data && data.params) || {})
-        return
-      }
-      if (method?.startsWith('ui/notifications/sandbox-')) return
-      // The app has an opaque origin, so only "*" reaches it. The target window is fixed.
-      if (app && bridged && event.origin === hostOrigin) app.contentWindow?.postMessage(data, '*')
-      return
-    }
-
-    if (app && bridged && event.source === app.contentWindow && hostOrigin) {
-      // The app must not send the messages of the proxy.
-      if (method?.startsWith('ui/notifications/sandbox-')) return
-      win.parent.postMessage(data, hostOrigin)
+      fromHost(data, method, event.origin)
+    } else if (app && bridged && event.source === app.contentWindow) {
+      fromApp(data, method)
     }
   }
 

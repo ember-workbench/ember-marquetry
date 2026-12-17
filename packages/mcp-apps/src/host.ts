@@ -127,13 +127,20 @@ class RpcError extends Error {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/**
- * Makes the host side of an MCP App: it sends the resource to the sandbox proxy, answers the
- * requests of the app, and sends the tool input and result in the order of the spec. Each
- * request of the app is refused unless the host gives a handler for it.
- */
-export function createAppHost(options: AppHostOptions): AppHost {
-  const { proxyOrigin, hostOrigin, frame } = options
+type Params = Record<string, unknown>
+
+/** The state that the handlers of one host share. */
+interface HostCore {
+  options: AppHostOptions
+  machine: HostMachine
+  context: HostContext
+  appModes: DisplayMode[]
+  permissions: Record<string, object>
+  csp: Required<UiCsp>
+  post(message: JsonRpcMessage): void
+}
+
+function assertOrigins(proxyOrigin: string, hostOrigin: string): void {
   if (!isOrigin(proxyOrigin) || !isOrigin(hostOrigin)) {
     throw new McpAppsError(
       'invalid-origin',
@@ -146,17 +153,14 @@ export function createAppHost(options: AppHostOptions): AppHost {
       'The sandbox proxy must be on another origin than the host. On the same origin, the sandbox does not isolate the app.',
     )
   }
+}
 
-  const issues: string[] = []
-  const meta = options.resource.meta ?? {}
-  if (meta.domain !== undefined) {
-    issues.push(
-      `_meta.ui.domain "${String(meta.domain)}" is not supported: the host uses one proxy origin for each app`,
-    )
-  }
-  const built = buildCsp(meta.csp ?? {}, options.approveDomain)
-  issues.push(...built.issues)
-
+/** Asks the host to approve each permission of the app, and reports each refusal. */
+function approvePermissions(
+  options: AppHostOptions,
+  meta: UiResourceMeta,
+  issues: string[],
+): Record<string, object> {
   const requested = (Object.keys(PERMISSION_FEATURES) as PermissionName[]).filter(
     name => isRecord(meta.permissions) && meta.permissions[name] !== undefined,
   )
@@ -166,25 +170,188 @@ export function createAppHost(options: AppHostOptions): AppHost {
     if (approved.has(name)) permissions[name] = {}
     else issues.push(`The host did not approve the permission "${name}"`)
   }
+  return permissions
+}
 
-  let context: HostContext = {
+function capabilities({ options, permissions, csp }: HostCore) {
+  const out: Record<string, unknown> = {}
+  if (options.onOpenLink) out.openLinks = {}
+  if (options.onCallTool) out.serverTools = {}
+  if (options.onReadResource) out.serverResources = {}
+  if (options.onLog) out.logging = {}
+  if (options.onMessage) out.message = { text: {} }
+  if (options.onUpdateModelContext) out.updateModelContext = { text: {} }
+  out.sandbox = { permissions, csp }
+  return out
+}
+
+function initialize(core: HostCore, params: Params) {
+  const modes = isRecord(params.appCapabilities)
+    ? params.appCapabilities.availableDisplayModes
+    : undefined
+  if (Array.isArray(modes))
+    core.appModes = modes.filter(
+      (mode): mode is DisplayMode => typeof mode === 'string',
+    ) as DisplayMode[]
+  if (core.machine.can.initialize) core.machine.initialize()
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    hostCapabilities: capabilities(core),
+    hostInfo: core.options.hostInfo ?? { name: 'Marquetry', version: '1.0.0' },
+    hostContext: core.context,
+  }
+}
+
+async function openLink({ options }: HostCore, params: Params) {
+  if (typeof params.url !== 'string') throw new RpcError(INVALID_PARAMS, 'url must be a string')
+  const protocol = URL.canParse(params.url) ? new URL(params.url).protocol : undefined
+  if (protocol === undefined) throw new RpcError(INVALID_PARAMS, 'url is not a URL')
+  if (!options.onOpenLink) throw new RpcError(DENIED, 'The host does not open links')
+  if (protocol !== 'https:' && protocol !== 'http:') {
+    throw new RpcError(DENIED, 'The host opens only http and https links')
+  }
+  await options.onOpenLink(params.url)
+  return {}
+}
+
+async function sendMessage({ options }: HostCore, params: Params) {
+  if (!options.onMessage) throw new RpcError(DENIED, 'The host does not accept messages')
+  await options.onMessage(params)
+  return {}
+}
+
+async function updateModelContext({ options }: HostCore, params: Params) {
+  if (!options.onUpdateModelContext)
+    throw new RpcError(DENIED, 'The host does not accept model context')
+  await options.onUpdateModelContext(params)
+  return {}
+}
+
+function requestDisplayMode(core: HostCore, params: Params) {
+  const mode = params.mode as DisplayMode
+  const hostModes = core.context.availableDisplayModes ?? ['inline']
+  const { onDisplayMode } = core.options
+  if (onDisplayMode && hostModes.includes(mode) && core.appModes.includes(mode)) {
+    core.context = { ...core.context, displayMode: onDisplayMode(mode) }
+  }
+  return { mode: core.context.displayMode ?? 'inline' }
+}
+
+function callTool({ options }: HostCore, params: Params) {
+  if (typeof params.name !== 'string') throw new RpcError(INVALID_PARAMS, 'name must be a string')
+  if (!options.onCallTool) throw new RpcError(DENIED, 'The host does not call tools for the app')
+  const tool = options.serverTools?.find(candidate => candidate.name === params.name)
+  if (!tool || !toolVisibility(tool).includes('app')) {
+    throw new RpcError(DENIED, `The app cannot call the tool "${params.name}"`)
+  }
+  return options.onCallTool(params.name, isRecord(params.arguments) ? params.arguments : {})
+}
+
+function readResource({ options }: HostCore, params: Params) {
+  if (typeof params.uri !== 'string') throw new RpcError(INVALID_PARAMS, 'uri must be a string')
+  if (!options.onReadResource)
+    throw new RpcError(DENIED, 'The host does not read resources for the app')
+  return options.onReadResource(params.uri)
+}
+
+const REQUEST_HANDLERS: Record<string, (core: HostCore, params: Params) => unknown> = {
+  'ui/initialize': initialize,
+  ping: () => ({}),
+  'ui/open-link': openLink,
+  'ui/message': sendMessage,
+  'ui/update-model-context': updateModelContext,
+  'ui/request-display-mode': requestDisplayMode,
+  'tools/call': callTool,
+  'resources/read': readResource,
+}
+
+async function answer(core: HostCore, method: string, params: Params): Promise<unknown> {
+  if (!Object.hasOwn(REQUEST_HANDLERS, method)) {
+    throw new RpcError(NOT_FOUND, `The host does not know the method "${method}"`)
+  }
+  return REQUEST_HANDLERS[method]!(core, params)
+}
+
+function clamp(value: number, fixed?: number, max?: number) {
+  if (fixed !== undefined) return fixed
+  return max !== undefined ? Math.min(value, max) : value
+}
+
+const isSize = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+function proxyReady({ machine, options, csp, permissions, post }: HostCore, _params: Params) {
+  if (machine.state.value !== 'waiting') return
+  post({
+    jsonrpc: '2.0',
+    method: SANDBOX_RESOURCE_READY,
+    params: { html: options.resource.html, csp, permissions },
+  })
+}
+
+function initialized({ machine, post }: HostCore, _params: Params, queue: JsonRpcMessage[]) {
+  if (!machine.can.initialized) return
+  machine.initialized()
+  for (const message of queue.splice(0)) post(message)
+}
+
+function sizeChanged({ context, options }: HostCore, params: Params) {
+  const { width, height } = params
+  if (!isSize(width) || !isSize(height)) return
+  const box = context.containerDimensions ?? {}
+  options.onSizeChange?.({
+    width: clamp(width, box.width, box.maxWidth),
+    height: clamp(height, box.height, box.maxHeight),
+  })
+}
+
+function initialContext(options: AppHostOptions): HostContext {
+  const context: HostContext = {
     platform: 'web',
     displayMode: 'inline',
     availableDisplayModes: ['inline'],
     ...options.context,
   }
   if (options.tool) context.toolInfo = { tool: options.tool }
+  return context
+}
+
+const domainIssue = (domain: unknown) =>
+  `_meta.ui.domain "${String(domain)}" is not supported: the host uses one proxy origin for each app`
+
+/**
+ * Makes the host side of an MCP App: it sends the resource to the sandbox proxy, answers the
+ * requests of the app, and sends the tool input and result in the order of the spec. Each
+ * request of the app is refused unless the host gives a handler for it.
+ */
+export function createAppHost(options: AppHostOptions): AppHost {
+  const { proxyOrigin, hostOrigin, frame } = options
+  assertOrigins(proxyOrigin, hostOrigin)
+
+  const issues: string[] = []
+  const meta = options.resource.meta ?? {}
+  if (meta.domain !== undefined) issues.push(domainIssue(meta.domain))
+  const built = buildCsp(meta.csp ?? {}, options.approveDomain)
+  issues.push(...built.issues)
 
   const machine = new HostMachine().start()
+  const core: HostCore = {
+    options,
+    machine,
+    context: initialContext(options),
+    appModes: ['inline'],
+    permissions: approvePermissions(options, meta, issues),
+    csp: built.csp,
+    post: message => frame.postMessage(message, proxyOrigin),
+  }
+
   const state = () => machine.state.value as AppHostState
-  let appModes: DisplayMode[] = ['inline']
   let inputSent = false
   let resultSent = false
   let nextId = 1
   const queue: JsonRpcMessage[] = []
   const pending = new Map<string | number, (message: JsonRpcResponse) => void>()
-
-  const post = (message: JsonRpcMessage) => frame.postMessage(message, proxyOrigin)
+  const post = core.post
 
   /** Sends a notification after the app is initialized, and queues it before. */
   function send(method: string, params: Record<string, unknown>) {
@@ -193,130 +360,21 @@ export function createAppHost(options: AppHostOptions): AppHost {
     else if (state() !== 'closed') queue.push(message)
   }
 
-  function capabilities() {
-    const out: Record<string, unknown> = {}
-    if (options.onOpenLink) out.openLinks = {}
-    if (options.onCallTool) out.serverTools = {}
-    if (options.onReadResource) out.serverResources = {}
-    if (options.onLog) out.logging = {}
-    if (options.onMessage) out.message = { text: {} }
-    if (options.onUpdateModelContext) out.updateModelContext = { text: {} }
-    out.sandbox = { permissions, csp: built.csp }
-    return out
-  }
-
-  async function answer(method: string, params: Record<string, unknown>): Promise<unknown> {
-    switch (method) {
-      case 'ui/initialize': {
-        const modes = isRecord(params.appCapabilities)
-          ? params.appCapabilities.availableDisplayModes
-          : undefined
-        if (Array.isArray(modes))
-          appModes = modes.filter(
-            (mode): mode is DisplayMode => typeof mode === 'string',
-          ) as DisplayMode[]
-        if (machine.can.initialize) machine.initialize()
-        return {
-          protocolVersion: PROTOCOL_VERSION,
-          hostCapabilities: capabilities(),
-          hostInfo: options.hostInfo ?? { name: 'Marquetry', version: '1.0.0' },
-          hostContext: context,
-        }
-      }
-      case 'ping':
-        return {}
-      case 'ui/open-link': {
-        if (typeof params.url !== 'string')
-          throw new RpcError(INVALID_PARAMS, 'url must be a string')
-        const protocol = URL.canParse(params.url) ? new URL(params.url).protocol : undefined
-        if (protocol === undefined) throw new RpcError(INVALID_PARAMS, 'url is not a URL')
-        if (!options.onOpenLink) throw new RpcError(DENIED, 'The host does not open links')
-        if (protocol !== 'https:' && protocol !== 'http:') {
-          throw new RpcError(DENIED, 'The host opens only http and https links')
-        }
-        await options.onOpenLink(params.url)
-        return {}
-      }
-      case 'ui/message':
-        if (!options.onMessage) throw new RpcError(DENIED, 'The host does not accept messages')
-        await options.onMessage(params)
-        return {}
-      case 'ui/update-model-context':
-        if (!options.onUpdateModelContext)
-          throw new RpcError(DENIED, 'The host does not accept model context')
-        await options.onUpdateModelContext(params)
-        return {}
-      case 'ui/request-display-mode': {
-        const mode = params.mode as DisplayMode
-        const hostModes = context.availableDisplayModes ?? ['inline']
-        if (options.onDisplayMode && hostModes.includes(mode) && appModes.includes(mode)) {
-          context = { ...context, displayMode: options.onDisplayMode(mode) }
-        }
-        return { mode: context.displayMode ?? 'inline' }
-      }
-      case 'tools/call': {
-        if (typeof params.name !== 'string')
-          throw new RpcError(INVALID_PARAMS, 'name must be a string')
-        if (!options.onCallTool)
-          throw new RpcError(DENIED, 'The host does not call tools for the app')
-        const tool = options.serverTools?.find(candidate => candidate.name === params.name)
-        if (!tool || !toolVisibility(tool).includes('app')) {
-          throw new RpcError(DENIED, `The app cannot call the tool "${params.name}"`)
-        }
-        return options.onCallTool(params.name, isRecord(params.arguments) ? params.arguments : {})
-      }
-      case 'resources/read':
-        if (typeof params.uri !== 'string')
-          throw new RpcError(INVALID_PARAMS, 'uri must be a string')
-        if (!options.onReadResource)
-          throw new RpcError(DENIED, 'The host does not read resources for the app')
-        return options.onReadResource(params.uri)
-      default:
-        throw new RpcError(NOT_FOUND, `The host does not know the method "${method}"`)
-    }
-  }
-
-  function clamp(value: number, fixed?: number, max?: number) {
-    if (fixed !== undefined) return fixed
-    return max !== undefined ? Math.min(value, max) : value
+  const notificationHandlers: Record<string, (params: Params) => void> = {
+    [SANDBOX_PROXY_READY]: params => proxyReady(core, params),
+    'ui/notifications/initialized': params => initialized(core, params, queue),
+    'ui/notifications/size-changed': params => sizeChanged(core, params),
+    'notifications/message': params => options.onLog?.(params),
   }
 
   function onNotification(method: string, params: Record<string, unknown>) {
-    switch (method) {
-      case SANDBOX_PROXY_READY:
-        if (state() !== 'waiting') return
-        post({
-          jsonrpc: '2.0',
-          method: SANDBOX_RESOURCE_READY,
-          params: { html: options.resource.html, csp: built.csp, permissions },
-        })
-        return
-      case 'ui/notifications/initialized':
-        if (!machine.can.initialized) return
-        machine.initialized()
-        for (const message of queue.splice(0)) post(message)
-        return
-      case 'ui/notifications/size-changed': {
-        const { width, height } = params
-        if (typeof width !== 'number' || typeof height !== 'number') return
-        if (!Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) return
-        const box = context.containerDimensions ?? {}
-        options.onSizeChange?.({
-          width: clamp(width, box.width, box.maxWidth),
-          height: clamp(height, box.height, box.maxHeight),
-        })
-        return
-      }
-      case 'notifications/message':
-        options.onLog?.(params)
-        return
-    }
+    if (Object.hasOwn(notificationHandlers, method)) notificationHandlers[method]!(params)
   }
 
   async function onRequest(id: string | number, method: string, params: Record<string, unknown>) {
     let reply: JsonRpcResponse
     try {
-      reply = { jsonrpc: '2.0', id, result: await answer(method, params) }
+      reply = { jsonrpc: '2.0', id, result: await answer(core, method, params) }
     } catch (error) {
       // The message of a handler error stays in the host: it can hold private detail.
       const code = error instanceof RpcError ? error.code : DENIED
@@ -330,7 +388,10 @@ export function createAppHost(options: AppHostOptions): AppHost {
   function onMessage(event: MessageEvent) {
     if (state() === 'closed' || event.source !== frame || event.origin !== proxyOrigin) return
     const data: unknown = event.data
-    if (!isJsonRpc(data)) return
+    if (isJsonRpc(data)) dispatch(data)
+  }
+
+  function dispatch(data: JsonRpcMessage) {
     const params = 'params' in data && isRecord(data.params) ? data.params : {}
     if ('method' in data && typeof data.method === 'string') {
       if ('id' in data && data.id !== undefined) void onRequest(data.id, data.method, params)
@@ -353,7 +414,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
       return state()
     },
     get context() {
-      return context
+      return core.context
     },
     issues,
     start() {
@@ -383,7 +444,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
       send('ui/notifications/tool-cancelled', { reason })
     },
     setContext(change) {
-      context = { ...context, ...change }
+      core.context = { ...core.context, ...change }
       if (state() === 'ready')
         post({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: change })
     },
