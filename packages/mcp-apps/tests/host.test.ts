@@ -241,6 +241,16 @@ describe('createAppHost', () => {
     expect(response(3)).toMatchObject({ error: { code: -32601 } })
   })
 
+  it('refuses a method with the name of an inherited property', async () => {
+    await initialize()
+    request(2, 'constructor')
+    request(3, 'toString')
+    notify('constructor')
+    await flush()
+    expect(response(2)).toMatchObject({ error: { code: -32601 } })
+    expect(response(3)).toMatchObject({ error: { code: -32601 } })
+  })
+
   describe('requests from the app, which the host refuses unless it has a handler', () => {
     it('ui/open-link opens only an http or https URL, through the handler', async () => {
       const onOpenLink = vi.fn()
@@ -343,6 +353,8 @@ describe('createAppHost', () => {
       })
       notify('ui/notifications/size-changed', { width: 900, height: 2000 })
       notify('ui/notifications/size-changed', { width: 'x', height: 50 })
+      notify('ui/notifications/size-changed', { width: -1, height: 50 })
+      notify('ui/notifications/size-changed', { width: 50, height: Number.NaN })
       expect(onSizeChange.mock.calls).toEqual([[{ width: 400, height: 600 }]])
     })
 
