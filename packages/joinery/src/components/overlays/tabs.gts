@@ -1,6 +1,5 @@
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
-import { fn } from '@ember/helper'
 import type { TOC } from '@ember/component/template-only'
 import { Tabs as JoineryTabs, type TabsYield } from '@ember-joinery/ember'
 import { modifier } from 'ember-modifier'
@@ -38,7 +37,7 @@ export class Tabs extends Component<Signature<'Tabs'>> {
       @orientation={{@props.orientation}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{this.defaultValue}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       ...attributes
       as |tabs|
     >

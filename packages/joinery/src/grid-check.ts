@@ -12,16 +12,18 @@ export interface GridAreaIssue {
   message: string
 }
 
+/** True for rows, or for an object with a breakpoint for each key. An expression is not. */
+function isPlainAreas(areas: unknown): boolean {
+  if (Array.isArray(areas)) return true
+  const keys = typeof areas !== 'object' || areas === null ? [] : Object.keys(areas)
+  // An expression is an object with a key that is not a breakpoint.
+  return keys.length > 0 && keys.every(key => (BREAKPOINTS as readonly string[]).includes(key))
+}
+
 /** The area names of a `GridAreas` element in each breakpoint, or `null` for props to skip. */
 function declared(areas: unknown): Set<string> | null {
+  if (!isPlainAreas(areas)) return null
   const names = new Set<string>()
-  const isList = Array.isArray(areas)
-  const keys = isList || typeof areas !== 'object' || areas === null ? [] : Object.keys(areas)
-  // An expression is an object with a key that is not a breakpoint.
-  if (!isList && keys.every(key => (BREAKPOINTS as readonly string[]).includes(key)) === false) {
-    return null
-  }
-  if (!isList && keys.length === 0) return null
   const rows = cascade(areas as Responsive<string[][]>, [])
   for (const breakpoint of BREAKPOINTS) {
     // An expression, or rows that the schema refuses: the catalog reports those.

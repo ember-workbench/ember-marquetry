@@ -44,7 +44,7 @@ export class Calendar extends Component<SignatureOf<InputsDefinitions, 'Calendar
   select = (value: unknown): void => {
     const day = value instanceof Date ? toIso(value) : null
     this.own = day
-    change(this.args.update, this.args.emit, 'value', 'change', day)
+    change(this.args.update, this.args.emit, 'value', 'change')(day)
   }
 
   <template>

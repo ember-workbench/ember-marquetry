@@ -18,8 +18,7 @@ const option = z.strictObject({
   disabled: z.boolean().optional(),
 })
 
-/** The buttons and the form controls. A control binds its value with $bind. */
-export function inputsDefinitions(context: CatalogContext) {
+function inputsPart1(context: CatalogContext) {
   return {
     Button: {
       description: 'A button. Its `press` event starts an action.',
@@ -52,6 +51,11 @@ export function inputsDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function inputsPart2() {
+  return {
     Select: {
       description: 'A list of options in a popup. The user selects one.',
       props: z.strictObject({
@@ -92,6 +96,11 @@ export function inputsDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function inputsPart3() {
+  return {
     Checkbox: {
       description: 'A box that the user checks or clears, with a label beside it.',
       props: z.strictObject({
@@ -123,6 +132,11 @@ export function inputsDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function inputsPart4() {
+  return {
     NativeSelect: {
       description: 'The select control of the browser. Use it for a long list on a phone.',
       props: z.strictObject({
@@ -159,6 +173,11 @@ export function inputsDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function inputsPart5(context: CatalogContext) {
+  return {
     Toggle: {
       description: 'A button that is on or off, such as Bold in a text editor.',
       props: z.strictObject({
@@ -189,6 +208,11 @@ export function inputsDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function inputsPart6() {
+  return {
     InputOTP: {
       description: 'A field for a one-time code, with one box for each character.',
       props: z.strictObject({
@@ -218,6 +242,18 @@ export function inputsDefinitions(context: CatalogContext) {
       events: ['change'],
     },
   } satisfies Definitions
+}
+
+/** The buttons and the form controls. A control binds its value with $bind. */
+export function inputsDefinitions(context: CatalogContext) {
+  return {
+    ...inputsPart1(context),
+    ...inputsPart2(),
+    ...inputsPart3(),
+    ...inputsPart4(),
+    ...inputsPart5(context),
+    ...inputsPart6(),
+  }
 }
 
 export type InputsDefinitions = ReturnType<typeof inputsDefinitions>

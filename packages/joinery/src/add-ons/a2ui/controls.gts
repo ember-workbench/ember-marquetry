@@ -176,7 +176,7 @@ export const DateTimeInput: TOC<Signature<'DateTimeInput'>> = <template>
         @name={{@id}}
         @value={{controlled @bindings "value" (inputValue @props.value type) ""}}
         @defaultValue={{inputValue @props.value type}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
       />
     </ControlField>
   {{/let}}

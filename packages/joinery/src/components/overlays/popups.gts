@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import {
   HoverCard as JoineryHoverCard,
   Popover as JoineryPopover,
@@ -19,7 +18,7 @@ export const Popover: TOC<Signature<'Popover'>> = <template>
     @name={{@id}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |popover|
   >
@@ -43,7 +42,7 @@ export const Tooltip: TOC<Signature<'Tooltip'>> = <template>
     @name={{@id}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |tooltip|
   >
@@ -59,7 +58,7 @@ export const HoverCard: TOC<Signature<'HoverCard'>> = <template>
     @closeDelay={{@props.closeDelay}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |card|
   >

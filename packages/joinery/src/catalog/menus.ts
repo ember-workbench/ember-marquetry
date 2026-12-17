@@ -26,12 +26,11 @@ const selected = z
 
 /** The menus and the navigation components. */
 export function menusDefinitions(context: CatalogContext) {
+  return { ...menuPart(context), ...navigationPart(context) }
+}
+
+function menuPart(context: CatalogContext) {
   const groups = menuGroups(context)
-  const link = z.strictObject({
-    label: z.string(),
-    href: context.url,
-    description: z.string().optional(),
-  })
   return {
     DropdownMenu: {
       description:
@@ -63,6 +62,17 @@ export function menusDefinitions(context: CatalogContext) {
       }),
       events: ['select'],
     },
+  } satisfies Definitions
+}
+
+function navigationPart(context: CatalogContext) {
+  const groups = menuGroups(context)
+  const link = z.strictObject({
+    label: z.string(),
+    href: context.url,
+    description: z.string().optional(),
+  })
+  return {
     NavigationMenu: {
       description:
         'The links to the pages of a site. An item with `links` opens a panel of links. An item with `href` is one link.',

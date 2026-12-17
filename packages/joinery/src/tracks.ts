@@ -42,27 +42,46 @@ export function checkAreas(rows: unknown): string | null {
   if (!Array.isArray(rows) || rows.length === 0) return 'The areas need one row or more'
   const width = Array.isArray(rows[0]) ? rows[0].length : 0
   if (width === 0) return 'Each row needs one cell or more'
-  const boxes = new Map<string, { top: number; bottom: number; left: number; right: number }>()
+  const boxes = new Map<string, Box>()
   for (const [y, row] of rows.entries()) {
     if (!Array.isArray(row) || row.length !== width) {
       return 'Each row needs the same number of cells'
     }
-    for (const [x, name] of row.entries()) {
-      if (!isAreaName(name)) return `"${String(name)}" is not an area name`
-      if (name === '.') continue
-      const box = boxes.get(name)
-      if (!box) boxes.set(name, { top: y, bottom: y, left: x, right: x })
-      else {
-        box.bottom = Math.max(box.bottom, y)
-        box.left = Math.min(box.left, x)
-        box.right = Math.max(box.right, x)
-      }
+    const problem = addRow(boxes, row, y)
+    if (problem) return problem
+  }
+  return findHole(rows as string[][], boxes)
+}
+
+interface Box {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
+/** Grows the box of each area of one row. Returns the problem, or `null`. */
+function addRow(boxes: Map<string, Box>, row: unknown[], y: number): string | null {
+  for (const [x, name] of row.entries()) {
+    if (!isAreaName(name)) return `"${String(name)}" is not an area name`
+    if (name === '.') continue
+    const box = boxes.get(name)
+    if (!box) boxes.set(name, { top: y, bottom: y, left: x, right: x })
+    else {
+      box.bottom = Math.max(box.bottom, y)
+      box.left = Math.min(box.left, x)
+      box.right = Math.max(box.right, x)
     }
   }
+  return null
+}
+
+/** Finds a cell in the box of an area that has a different name. */
+function findHole(rows: string[][], boxes: Map<string, Box>): string | null {
   for (const [name, box] of boxes) {
     for (let y = box.top; y <= box.bottom; y++) {
       for (let x = box.left; x <= box.right; x++) {
-        if ((rows[y] as string[])[x] !== name) return `The area "${name}" is not a rectangle`
+        if (rows[y]![x] !== name) return `The area "${name}" is not a rectangle`
       }
     }
   }

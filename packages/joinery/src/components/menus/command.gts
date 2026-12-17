@@ -1,5 +1,4 @@
 import Component from '@glimmer/component'
-import { fn } from '@ember/helper'
 import { Command as JoineryCommand, Icon } from '@ember-joinery/ember'
 import { translate } from '@ember-marquetry/ember'
 import type { MenusDefinitions } from '../../catalog/menus.ts'
@@ -28,7 +27,7 @@ export class Command extends Component<SignatureOf<MenusDefinitions, 'Command'>>
     <JoineryCommand
       @name={{@id}}
       @label={{this.label}}
-      @onSelect={{fn change @update @emit "selected" "select"}}
+      @onSelect={{change @update @emit "selected" "select"}}
       ...attributes
       as |command|
     >

@@ -7,8 +7,7 @@ const align = z
   .optional()
   .describe('Default: start (the other person). end is the user.')
 
-/** The parts of a conversation. Each text prop is plain text, never markdown or HTML. */
-export function chatDefinitions(context: CatalogContext) {
+function chatPart1(context: CatalogContext) {
   return {
     Message: {
       description:
@@ -47,6 +46,11 @@ export function chatDefinitions(context: CatalogContext) {
           .describe('True for work that runs now: a spinner shows, and a screen reader reads it.'),
       }),
     },
+  } satisfies Definitions
+}
+
+function chatPart2(context: CatalogContext) {
+  return {
     Trace: {
       description: 'The steps of the work of an agent, one line for each step.',
       props: z.strictObject({
@@ -88,6 +92,14 @@ export function chatDefinitions(context: CatalogContext) {
       slots: ['actions'],
     },
   } satisfies Definitions
+}
+
+/** The parts of a conversation. Each text prop is plain text, never markdown or HTML. */
+export function chatDefinitions(context: CatalogContext) {
+  return {
+    ...chatPart1(context),
+    ...chatPart2(context),
+  }
 }
 
 export type ChatDefinitions = ReturnType<typeof chatDefinitions>

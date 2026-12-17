@@ -2,8 +2,7 @@ import { z } from 'zod'
 import type { CatalogContext } from '../options.ts'
 import type { Definitions } from '../types.ts'
 
-/** The components that show and hide content: tabs, disclosures, dialogs, popups and menus. */
-export function overlaysDefinitions(_context: CatalogContext) {
+function overlaysPart1() {
   return {
     Tabs: {
       description: 'Tabs. Its children are Tab elements. One tab shows at a time.',
@@ -40,6 +39,11 @@ export function overlaysDefinitions(_context: CatalogContext) {
       slots: ['trigger', 'footer'],
       events: ['openChange'],
     },
+  } satisfies Definitions
+}
+
+function overlaysPart2() {
+  return {
     Collapsible: {
       description:
         'A panel that opens and closes. Its children are the content. Put one Button in the `trigger` slot: it opens and closes the panel.',
@@ -80,6 +84,11 @@ export function overlaysDefinitions(_context: CatalogContext) {
       }),
       children: true,
     },
+  } satisfies Definitions
+}
+
+function overlaysPart3() {
+  return {
     AlertDialog: {
       description:
         'A modal dialog that asks the user to confirm or cancel an important action. Put one Button in the `trigger` slot. Its `confirm` event starts the action.',
@@ -110,6 +119,11 @@ export function overlaysDefinitions(_context: CatalogContext) {
       slots: ['trigger', 'footer'],
       events: ['openChange'],
     },
+  } satisfies Definitions
+}
+
+function overlaysPart4() {
+  return {
     Drawer: {
       description:
         'A panel that opens at one edge of the screen. The user can drag it to close it. Use it on a phone. Its children are the content. Put one Button in the `trigger` slot.',
@@ -151,6 +165,11 @@ export function overlaysDefinitions(_context: CatalogContext) {
       slots: ['trigger'],
       events: ['openChange'],
     },
+  } satisfies Definitions
+}
+
+function overlaysPart5() {
+  return {
     HoverCard: {
       description:
         'A card that shows a preview when the pointer stays on its trigger. Its children are the content. Put one Button in the `trigger` slot.',
@@ -178,6 +197,17 @@ export function overlaysDefinitions(_context: CatalogContext) {
       events: ['openChange'],
     },
   } satisfies Definitions
+}
+
+/** The components that show and hide content: tabs, disclosures, dialogs, popups and menus. */
+export function overlaysDefinitions(_context: CatalogContext) {
+  return {
+    ...overlaysPart1(),
+    ...overlaysPart2(),
+    ...overlaysPart3(),
+    ...overlaysPart4(),
+    ...overlaysPart5(),
+  }
 }
 
 export type OverlaysDefinitions = ReturnType<typeof overlaysDefinitions>

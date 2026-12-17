@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { NativeSelect as JoineryNativeSelect } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -27,7 +26,7 @@ export const NativeSelect: TOC<SignatureOf<InputsDefinitions, 'NativeSelect'>> =
       @size={{@props.size}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |select|
     >
       {{#if @props.placeholder}}<select.Option @value="">{{@props.placeholder}}</select.Option>{{/if}}

@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Select as JoinerySelect } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -23,7 +22,7 @@ export const Select: TOC<SignatureOf<InputsDefinitions, 'Select'>> = <template>
       @required={{@props.required}}
       @value={{controlled @bindings "value" @props.value ""}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |select|
     >
       <select.Trigger

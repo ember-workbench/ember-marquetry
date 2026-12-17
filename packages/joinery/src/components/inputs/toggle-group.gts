@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Icon, ToggleGroup as JoineryToggleGroup } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -40,7 +39,7 @@ export const ToggleGroup: TOC<SignatureOf<InputsDefinitions, 'ToggleGroup'>> = <
         @disabled={{@props.disabled}}
         @value={{controlled @bindings "value" (multiple @props.value) NONE}}
         @defaultValue={{multiple @props.value}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
         as |group|
       >
         {{#each @props.options as |option|}}
@@ -63,7 +62,7 @@ export const ToggleGroup: TOC<SignatureOf<InputsDefinitions, 'ToggleGroup'>> = <
         @disabled={{@props.disabled}}
         @value={{controlled @bindings "value" (single @props.value) ""}}
         @defaultValue={{single @props.value}}
-        @onValueChange={{fn change @update @emit "value" "change"}}
+        @onValueChange={{change @update @emit "value" "change"}}
         as |group|
       >
         {{#each @props.options as |option|}}

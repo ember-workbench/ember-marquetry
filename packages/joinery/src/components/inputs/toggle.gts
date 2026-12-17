@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Icon, Toggle as JoineryToggle } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -15,7 +14,7 @@ export const Toggle: TOC<SignatureOf<InputsDefinitions, 'Toggle'>> = <template>
       @name={{@id}}
       @pressed={{controlled @bindings "pressed" @props.pressed false}}
       @defaultPressed={{@props.pressed}}
-      @onPressedChange={{fn change @update @emit "pressed" "change"}}
+      @onPressedChange={{change @update @emit "pressed" "change"}}
       aria-label={{if @props.hideLabel @props.label}}
       ...attributes
     >

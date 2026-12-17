@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Dialog as JoineryDialog } from '@ember-joinery/ember'
 import type { OverlaysDefinitions } from '../../catalog/overlays.ts'
 import { change, controlled, filled } from '../../helpers.ts'
@@ -11,7 +10,7 @@ export const Dialog: TOC<SignatureOf<OverlaysDefinitions, 'Dialog'>> = <template
     @name={{@id}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |dialog|
   >

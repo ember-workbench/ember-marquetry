@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Collapsible as JoineryCollapsible } from '@ember-joinery/ember'
 import type { OverlaysDefinitions } from '../../catalog/overlays.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -12,7 +11,7 @@ export const Collapsible: TOC<SignatureOf<OverlaysDefinitions, 'Collapsible'>> =
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
     @disabled={{@props.disabled}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |collapsible|
   >

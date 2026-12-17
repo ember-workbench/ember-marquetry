@@ -105,7 +105,7 @@ export class DataTable extends Component<Signature> {
     const next = functionalUpdate(updater, this.rowSelection)
     const ids = Object.keys(next).filter(id => next[id])
     this.own = ids
-    change(this.args.update, this.args.emit, 'selection', 'selectionChange', ids)
+    change(this.args.update, this.args.emit, 'selection', 'selectionChange')(ids)
   }
 
   onPaginationChange = (updater: Updater<PaginationState>): void => {

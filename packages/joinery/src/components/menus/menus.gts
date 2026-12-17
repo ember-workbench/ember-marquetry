@@ -18,7 +18,7 @@ export const DropdownMenu: TOC<Signature<'DropdownMenu'>> = <template>
     @name={{@id}}
     @open={{controlled @bindings "open" @props.open false}}
     @defaultOpen={{@props.open}}
-    @onOpenChange={{fn change @update @emit "open" "openChange"}}
+    @onOpenChange={{change @update @emit "open" "openChange"}}
     ...attributes
     as |menu|
   >

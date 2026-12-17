@@ -55,19 +55,27 @@ export function isSafeMediaUrl(value: unknown, options: UrlOptions = {}): value 
   return check(value, options.mediaHosts ?? [], true)
 }
 
+/** True for text that a browser could read as a different URL. */
+function isSuspect(text: string): boolean {
+  // A browser reads `\` as `/`, so `/\host` goes to a different host.
+  return text === '' || hasControlCharacter(text) || text.includes('\\')
+}
+
+function parseAbsolute(text: string): URL | null {
+  try {
+    return new URL(text, BASE)
+  } catch {
+    return null
+  }
+}
+
 function check(value: unknown, hosts: readonly string[] | undefined, media: boolean): boolean {
   if (typeof value !== 'string') return false
   const text = value.trim()
-  // A browser reads `\` as `/`, so `/\host` goes to a different host.
-  if (text === '' || hasControlCharacter(text) || text.includes('\\')) return false
+  if (isSuspect(text)) return false
   if (!HAS_SCHEME.test(text) && !text.startsWith('//')) return true
-  let url: URL
-  try {
-    url = new URL(text, BASE)
-  } catch {
-    return false
-  }
-  if (!SCHEMES.has(url.protocol)) return false
+  const url = parseAbsolute(text)
+  if (!url || !SCHEMES.has(url.protocol)) return false
   if (url.protocol === 'mailto:' || url.protocol === 'tel:') return !media
   return url.hostname !== '' && hostPermitted(url.hostname, hosts)
 }

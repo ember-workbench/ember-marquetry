@@ -1,5 +1,5 @@
 import type { TOC } from '@ember/component/template-only'
-import { concat, fn } from '@ember/helper'
+import { concat } from '@ember/helper'
 import { FieldLabel, RadioGroup as JoineryRadioGroup } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -29,7 +29,7 @@ export const RadioGroup: TOC<SignatureOf<InputsDefinitions, 'RadioGroup'>> = <te
       @orientation={{@props.orientation}}
       @value={{controlled @bindings "value" @props.value null}}
       @defaultValue={{@props.value}}
-      @onValueChange={{fn change @update @emit "value" "change"}}
+      @onValueChange={{change @update @emit "value" "change"}}
       as |group|
     >
       {{#each @props.options as |option|}}

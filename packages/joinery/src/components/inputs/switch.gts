@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Switch as JoinerySwitch } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'
@@ -28,7 +27,7 @@ export const Switch: TOC<SignatureOf<InputsDefinitions, 'Switch'>> = <template>
       @required={{@props.required}}
       @checked={{controlled @bindings "checked" @props.checked false}}
       @defaultChecked={{@props.checked}}
-      @onCheckedChange={{fn change @update @emit "checked" "change"}}
+      @onCheckedChange={{change @update @emit "checked" "change"}}
     />
   </ControlField>
 </template>
