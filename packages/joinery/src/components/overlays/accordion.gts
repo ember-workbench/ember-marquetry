@@ -1,6 +1,5 @@
 import Component from '@glimmer/component'
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Accordion as JoineryAccordion, type AccordionYield } from '@ember-joinery/ember'
 import type { OverlaysDefinitions } from '../../catalog/overlays.ts'
 import { Consume, ContextKey, Provide } from '../../context.gts'

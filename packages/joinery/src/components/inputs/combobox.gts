@@ -1,5 +1,4 @@
 import Component from '@glimmer/component'
-import { fn } from '@ember/helper'
 import { Combobox as JoineryCombobox } from '@ember-joinery/ember'
 import { translate } from '@ember-marquetry/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'

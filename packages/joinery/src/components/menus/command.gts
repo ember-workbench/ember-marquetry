@@ -1,5 +1,4 @@
 import Component from '@glimmer/component'
-import { fn } from '@ember/helper'
 import { Command as JoineryCommand, Icon } from '@ember-joinery/ember'
 import { translate } from '@ember-marquetry/ember'
 import type { MenusDefinitions } from '../../catalog/menus.ts'

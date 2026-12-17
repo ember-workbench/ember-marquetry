@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import {
   HoverCard as JoineryHoverCard,
   Popover as JoineryPopover,

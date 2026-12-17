@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Checkbox as JoineryCheckbox } from '@ember-joinery/ember'
 import type { InputsDefinitions } from '../../catalog/inputs.ts'
 import { change, controlled } from '../../helpers.ts'

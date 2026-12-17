@@ -1,6 +1,5 @@
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
-import { fn } from '@ember/helper'
 import type { TOC } from '@ember/component/template-only'
 import { Tabs as JoineryTabs, type TabsYield } from '@ember-joinery/ember'
 import { modifier } from 'ember-modifier'

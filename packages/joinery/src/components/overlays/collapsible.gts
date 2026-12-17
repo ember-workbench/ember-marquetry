@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Collapsible as JoineryCollapsible } from '@ember-joinery/ember'
 import type { OverlaysDefinitions } from '../../catalog/overlays.ts'
 import { change, controlled } from '../../helpers.ts'

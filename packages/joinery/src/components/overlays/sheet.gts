@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Drawer as JoineryDrawer, Sheet as JoinerySheet } from '@ember-joinery/ember'
 import type { OverlaysDefinitions } from '../../catalog/overlays.ts'
 import { change, controlled, filled } from '../../helpers.ts'

@@ -1,5 +1,4 @@
 import type { TOC } from '@ember/component/template-only'
-import { fn } from '@ember/helper'
 import { Rating as JoineryRating } from '@ember-joinery/ember'
 import type { DisplayDefinitions } from '../../catalog/display.ts'
 import { change, controlled } from '../../helpers.ts'
