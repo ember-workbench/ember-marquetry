@@ -22,16 +22,42 @@ type Node = { type?: string; required?: string[]; properties?: Record<string, No
   unknown
 >
 
+/** The rules that go to the schema as a number keyword, and the keyword of each. */
+const NUMBER_KEYWORDS = [
+  ['min', 'minimum'],
+  ['max', 'maximum'],
+] as const
+
+/** The rules that go to the schema as they are, and the keyword of each. */
+const PLAIN_KEYWORDS = [
+  ['minLength', 'minLength'],
+  ['maxLength', 'maxLength'],
+  ['format', 'format'],
+] as const
+
 /** The JSON Schema keywords of the rules for one value. */
 function fragment(rules: FieldRules): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   // A text bound, such as the min of a date control, goes to the control only.
-  if (typeof rules.min === 'number') out['minimum'] = rules.min
-  if (typeof rules.max === 'number') out['maximum'] = rules.max
-  if (rules.minLength !== undefined) out['minLength'] = rules.minLength
-  if (rules.maxLength !== undefined) out['maxLength'] = rules.maxLength
-  if (rules.format !== undefined) out['format'] = rules.format
+  for (const [rule, keyword] of NUMBER_KEYWORDS) {
+    const value = rules[rule]
+    if (typeof value === 'number') out[keyword] = value
+  }
+  for (const [rule, keyword] of PLAIN_KEYWORDS) {
+    if (rules[rule] !== undefined) out[keyword] = rules[rule]
+  }
   return out
+}
+
+/** Finds the object of the parent of a dot path, and makes the objects on the way. */
+function parentOf(root: Node, keys: readonly string[]): Node {
+  let parent = root
+  for (const key of keys) {
+    parent.properties ??= {}
+    parent = parent.properties[key] ??= { type: 'object' }
+  }
+  parent.properties ??= {}
+  return parent
 }
 
 /**
@@ -45,13 +71,8 @@ export function rulesSchema(fields: readonly RuledField[]): JsonSchema {
   for (const { path, rules } of fields) {
     const keys = path.split('.')
     const last = keys.pop()!
-    let parent = root
-    for (const key of keys) {
-      parent.properties ??= {}
-      parent = parent.properties[key] ??= { type: 'object' }
-    }
-    parent.properties ??= {}
-    parent.properties[last] = { ...parent.properties[last], ...fragment(rules) }
+    const parent = parentOf(root, keys)
+    parent.properties![last] = { ...parent.properties![last], ...fragment(rules) }
     if (rules.required && !parent.required?.includes(last)) {
       parent.required = [...(parent.required ?? []), last]
     }
