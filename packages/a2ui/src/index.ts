@@ -160,11 +160,15 @@ function convertAction(ctx: Context, id: string, input: unknown): ActionCall | u
 }
 
 /** Converts a list of child ids, and reports each item that is not an id. */
-function listChildren(ctx: Context, id: string, children: unknown[], out: SpecElement) {
-  out.children = children.filter(isId)
+function listChildren(ctx: Context, id: string, children: unknown[]): string[] {
   for (const bad of children.filter(c => !isId(c))) {
     ctx.issues.push(`${id}: the child ${JSON.stringify(bad)} is not a component id`)
   }
+  return children.filter(isId)
+}
+
+function isTemplate(value: unknown): value is { componentId: string; path: string } {
+  return isObject(value) && isId(value.componentId) && typeof value.path === 'string'
 }
 
 /** Converts a template of children (`componentId` and `path`) to a child and a repeat. */
@@ -172,29 +176,25 @@ function templateChildren(
   ctx: Context,
   id: string,
   children: { componentId: string; path: string },
-  out: SpecElement,
 ) {
-  out.children = [children.componentId]
-  if (children.path.startsWith('/')) out.repeat = { each: children.path }
-  else ctx.issues.push(`${id}: a template with a relative path is not supported`)
-}
-
-function isTemplate(value: unknown): value is { componentId: string; path: string } {
-  return isObject(value) && isId(value.componentId) && typeof value.path === 'string'
+  const repeat = children.path.startsWith('/') ? { each: children.path } : undefined
+  if (!repeat) ctx.issues.push(`${id}: a template with a relative path is not supported`)
+  return { children: [children.componentId], repeat }
 }
 
 function convertChildren(ctx: Context, id: string, component: Json, out: SpecElement) {
   const { children, child } = component
-  if (Array.isArray(children)) listChildren(ctx, id, children, out)
-  else if (isTemplate(children)) templateChildren(ctx, id, children, out)
-  else if (isId(child)) out.children = [child]
-  else if (children !== undefined) {
+  if (Array.isArray(children)) {
+    out.children = listChildren(ctx, id, children)
+  } else if (isTemplate(children)) {
+    const template = templateChildren(ctx, id, children)
+    out.children = template.children
+    if (template.repeat) out.repeat = template.repeat
+  } else if (isId(child)) {
+    out.children = [child]
+  } else if (children !== undefined) {
     ctx.issues.push(`${id}: "children" is not a list of ids or a template`)
   }
-  reportLoneChild(ctx, id, children, child)
-}
-
-function reportLoneChild(ctx: Context, id: string, children: unknown, child: unknown) {
   if (children === undefined && child !== undefined && !isId(child)) {
     ctx.issues.push(`${id}: the child ${JSON.stringify(child)} is not a component id`)
   }
@@ -243,6 +243,21 @@ function convertSlots(ctx: Context, id: string, component: Json, out: SpecElemen
   }
 }
 
+/** Converts the keys of a component that become props. */
+function convertProps(ctx: Context, id: string, type: string, component: Json): Json {
+  const props: Json = {}
+  for (const [key, raw] of Object.entries(component)) {
+    if (STRUCTURE.has(key)) continue
+    const where = `${id}.${key}`
+    const converted =
+      key === 'value' && INPUTS.has(type)
+        ? convertBound(ctx, raw, where)
+        : convertValue(ctx, raw, where)
+    if (converted !== UNSUPPORTED) props[key] = converted
+  }
+  return props
+}
+
 function convertElement(
   ctx: Context,
   component: Json,
@@ -254,18 +269,8 @@ function convertElement(
     )
     return undefined
   }
-  const props: Json = {}
+  const props = convertProps(ctx, id, type, component)
   const out: SpecElement = { type, props }
-
-  for (const [key, raw] of Object.entries(component)) {
-    if (STRUCTURE.has(key)) continue
-    const where = `${id}.${key}`
-    const converted =
-      key === 'value' && INPUTS.has(type)
-        ? convertBound(ctx, raw, where)
-        : convertValue(ctx, raw, where)
-    if (converted !== UNSUPPORTED) props[key] = converted
-  }
   convertChildren(ctx, id, component, out)
   const tabs = convertTabs(ctx, id, component.tabs)
   if (tabs) {
