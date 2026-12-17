@@ -19,14 +19,10 @@ type RequestParts = Pick<
 
 /** Copies each request option that is set, so an unset one stays out of the input. */
 function requestOptions(parts: RequestParts, threadId: string, runId: string): AgUiInputOptions {
-  const request: AgUiInputOptions = { threadId, runId }
-  if (parts.parentRunId !== undefined) request.parentRunId = parts.parentRunId
-  if (parts.tools !== undefined) request.tools = parts.tools
-  if (parts.context !== undefined) request.context = parts.context
-  if (parts.forwardedProps !== undefined) request.forwardedProps = parts.forwardedProps
-  if (parts.surfaceState !== undefined) request.surfaceState = parts.surfaceState
-  if (parts.resume !== undefined) request.resume = parts.resume
-  return request
+  const set = (Object.entries(parts) as [keyof RequestParts, unknown][]).filter(
+    ([, value]) => value !== undefined,
+  )
+  return { threadId, runId, ...Object.fromEntries(set) }
 }
 
 /** A transport for an AG-UI agent endpoint. Each send is one run, with a new run id. */

@@ -88,22 +88,8 @@ function surfaceContext(thread: Thread): { description: string; value: string }[
   return context
 }
 
-/**
- * Makes the RunAgentInput of AG-UI 1.0 for the next run. A tool call goes on the assistant
- * message, and its output or error goes in a tool message after it. Reasoning, surfaces and
- * data stay out: AG-UI says that a client does not send its activities back.
- */
-export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
-  const messages = thread.messages.flatMap(message =>
-    message.role === 'user' ? [userMessage(message)] : assistantMessages(message),
-  )
-
-  const input: Record<string, unknown> = {
-    threadId: options.threadId,
-    runId: options.runId,
-    protocolVersion: '1.0',
-    messages,
-  }
+/** Adds each optional field that the caller or the thread sets. */
+function addOptional(input: Record<string, unknown>, thread: Thread, options: AgUiInputOptions) {
   if (options.parentRunId !== undefined) input.parentRunId = options.parentRunId
   const state = thread.state
   if (typeof state === 'object' && state !== null) input.state = state
@@ -115,6 +101,24 @@ export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
     input.forwardedProps = options.forwardedProps
   }
   if (options.resume) input.resume = options.resume
+}
+
+/**
+ * Makes the RunAgentInput of AG-UI 1.0 for the next run. A tool call goes on the assistant
+ * message, and its output or error goes in a tool message after it. Reasoning, surfaces and
+ * data stay out: AG-UI says that a client does not send its activities back.
+ */
+export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
+  const messages = thread.messages.flatMap(message =>
+    message.role === 'user' ? [userMessage(message)] : assistantMessages(message),
+  )
+  const input: Record<string, unknown> = {
+    threadId: options.threadId,
+    runId: options.runId,
+    protocolVersion: '1.0',
+    messages,
+  }
+  addOptional(input, thread, options)
   return input as {
     threadId: string
     runId: string
