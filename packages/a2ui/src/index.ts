@@ -84,6 +84,17 @@ interface Context {
   issues: string[]
 }
 
+function isPathOnly(input: Json): input is { path: string } {
+  return typeof input.path === 'string' && Object.keys(input).length === 1
+}
+
+/** Converts a value that the user changes: a path becomes a two-way binding. */
+function convertBound(ctx: Context, input: unknown, where: string): unknown {
+  return isObject(input) && isPathOnly(input)
+    ? pathValue(input.path, true)
+    : convertValue(ctx, input, where)
+}
+
 /** Makes a binding or a reference for a value that is only a `path`. */
 function pathValue(path: string, bind: boolean): unknown {
   const absolute = path.startsWith('/')
@@ -93,7 +104,8 @@ function pathValue(path: string, bind: boolean): unknown {
 }
 
 /** Converts a function call value. Returns `UNSUPPORTED` and reports it when it cannot. */
-function callValue(ctx: Context, input: Json, call: string, where: string): unknown {
+function callValue(ctx: Context, input: Json, where: string): unknown {
+  const call = String(input.call)
   const text = isObject(input.args) ? input.args.value : undefined
   const converted = call === 'formatString' && typeof text === 'string' ? template(text) : undefined
   if (converted !== undefined) return { $template: converted }
@@ -105,42 +117,40 @@ function callValue(ctx: Context, input: Json, call: string, where: string): unkn
   return UNSUPPORTED
 }
 
-function convertValue(ctx: Context, input: unknown, bind: boolean, where: string): unknown {
+function convertValue(ctx: Context, input: unknown, where: string): unknown {
   if (Array.isArray(input)) {
     return input
-      .map((item, i) => convertValue(ctx, item, false, `${where}[${i}]`))
+      .map((item, i) => convertValue(ctx, item, `${where}[${i}]`))
       .filter(v => v !== UNSUPPORTED)
   }
   if (!isObject(input)) return input
-  if (typeof input.path === 'string' && Object.keys(input).length === 1) {
-    return pathValue(input.path, bind)
-  }
-  if (typeof input.call === 'string') return callValue(ctx, input, input.call, where)
+  if (isPathOnly(input)) return pathValue(input.path, false)
+  if (typeof input.call === 'string') return callValue(ctx, input, where)
   const out: Json = {}
   for (const [key, item] of Object.entries(input)) {
-    const converted = convertValue(ctx, item, false, `${where}.${key}`)
+    const converted = convertValue(ctx, item, `${where}.${key}`)
     if (converted !== UNSUPPORTED) out[key] = converted
   }
   return out
 }
 
+function eventAction(ctx: Context, id: string, event: Json & { name: string }): ActionCall {
+  const params: Json = { name: event.name, surfaceId: ctx.surfaceId, sourceComponentId: id }
+  if (isObject(event.context)) {
+    params.context = convertValue(ctx, event.context, `${id}.action.context`)
+  }
+  return { action: A2UI_EVENT, params }
+}
+
 function convertAction(ctx: Context, id: string, input: unknown): ActionCall | undefined {
   if (isObject(input) && isObject(input.event) && typeof input.event.name === 'string') {
-    const params: Json = {
-      name: input.event.name,
-      surfaceId: ctx.surfaceId,
-      sourceComponentId: id,
-    }
-    if (isObject(input.event.context)) {
-      params.context = convertValue(ctx, input.event.context, false, `${id}.action.context`)
-    }
-    return { action: A2UI_EVENT, params }
+    return eventAction(ctx, id, { ...input.event, name: input.event.name })
   }
   const call = isObject(input) && isObject(input.functionCall) ? input.functionCall : undefined
   if (call?.call === 'openUrl' && isObject(call.args)) {
     return {
       action: A2UI_OPEN_URL,
-      params: { url: convertValue(ctx, call.args.url, false, `${id}.action.url`) },
+      params: { url: convertValue(ctx, call.args.url, `${id}.action.url`) },
     }
   }
   ctx.issues.push(
@@ -181,16 +191,25 @@ function convertChildren(ctx: Context, id: string, component: Json, out: SpecEle
   else if (children !== undefined) {
     ctx.issues.push(`${id}: "children" is not a list of ids or a template`)
   }
+  reportLoneChild(ctx, id, children, child)
+}
+
+function reportLoneChild(ctx: Context, id: string, children: unknown, child: unknown) {
   if (children === undefined && child !== undefined && !isId(child)) {
     ctx.issues.push(`${id}: the child ${JSON.stringify(child)} is not a component id`)
   }
 }
 
-function convertTabs(ctx: Context, id: string, tabs: unknown, props: Json, out: SpecElement) {
-  if (tabs === undefined) return
+/** Converts tabs to the titles and the child ids. Returns nothing when there are no tabs. */
+function convertTabs(
+  ctx: Context,
+  id: string,
+  tabs: unknown,
+): { titles: { title: unknown }[]; children: string[] } | undefined {
+  if (tabs === undefined) return undefined
   if (!Array.isArray(tabs)) {
     ctx.issues.push(`${id}: "tabs" is not a list`)
-    return
+    return undefined
   }
   const list = tabs.filter((tab, i) => {
     if (!isObject(tab)) ctx.issues.push(`${id}: the tab ${i} is not an object`)
@@ -198,10 +217,12 @@ function convertTabs(ctx: Context, id: string, tabs: unknown, props: Json, out: 
     else return true
     return false
   })
-  props.tabs = list.map((tab, i) => ({
-    title: convertValue(ctx, tab.title, false, `${id}.tabs[${i}].title`),
-  }))
-  out.children = list.map(tab => tab.child).filter(isId)
+  return {
+    titles: list.map((tab, i) => ({
+      title: convertValue(ctx, tab.title, `${id}.tabs[${i}].title`),
+    })),
+    children: list.map(tab => tab.child).filter(isId),
+  }
 }
 
 function convertSlots(ctx: Context, id: string, component: Json, out: SpecElement) {
@@ -238,11 +259,19 @@ function convertElement(
 
   for (const [key, raw] of Object.entries(component)) {
     if (STRUCTURE.has(key)) continue
-    const converted = convertValue(ctx, raw, key === 'value' && INPUTS.has(type), `${id}.${key}`)
+    const where = `${id}.${key}`
+    const converted =
+      key === 'value' && INPUTS.has(type)
+        ? convertBound(ctx, raw, where)
+        : convertValue(ctx, raw, where)
     if (converted !== UNSUPPORTED) props[key] = converted
   }
   convertChildren(ctx, id, component, out)
-  convertTabs(ctx, id, component.tabs, props, out)
+  const tabs = convertTabs(ctx, id, component.tabs)
+  if (tabs) {
+    props.tabs = tabs.titles
+    out.children = tabs.children
+  }
   convertSlots(ctx, id, component, out)
   if (component.action !== undefined) {
     const call = convertAction(ctx, id, component.action)
