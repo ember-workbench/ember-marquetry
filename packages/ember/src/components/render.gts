@@ -100,6 +100,11 @@ interface CallContext {
   repeat: RepeatScope | undefined
 }
 
+/** A call that failed: the calls after it do not run. `reported` is what `@onError` gave. */
+interface Stop {
+  reported: unknown
+}
+
 function baseEvent(action: string, cx: CallContext) {
   return { action, elementId: cx.id, event: cx.event, detail: cx.detail }
 }
@@ -234,10 +239,11 @@ export class Render extends Component<RenderSignature> implements RenderContext 
     const cx: CallContext = { id, event, detail, repeat }
     for (const call of this.callsFor(id, event)) {
       if (isDestroying(this)) return
-      const proceed = isStateAction(String(call?.action))
+      const stop = isStateAction(String(call?.action))
         ? this.runStateCall(call, cx)
         : await this.runHandlerCall(call, cx)
-      if (!proceed) return
+      // The promise of `emit` follows the result of `@onError`: it waits for it and gets its error.
+      if (stop) return stop.reported as void | Promise<void>
     }
   }
 
@@ -248,13 +254,12 @@ export class Render extends Component<RenderSignature> implements RenderContext 
     return isObject(on) && Object.hasOwn(on, event) ? actionCalls(element?.on?.[event]) : []
   }
 
-  fail(error: MarquetryError): false {
-    this.args.onError?.(error)
-    return false
+  fail(error: MarquetryError): Stop {
+    return { reported: this.args.onError?.(error) }
   }
 
-  /** Runs a state action. Gives false when the next calls must not run. */
-  runStateCall(call: ActionCall, cx: CallContext): boolean {
+  /** Runs a state action. Gives a `Stop` when the next calls must not run. */
+  runStateCall(call: ActionCall, cx: CallContext): Stop | undefined {
     const action = String(call?.action)
     const scope: Scope = { state: this.state, ...cx.repeat }
     // Resolve with the state before this action, as the patches do.
@@ -269,15 +274,16 @@ export class Render extends Component<RenderSignature> implements RenderContext 
       )
     }
     this.args.onAction?.({ ...baseEvent(action, cx), params, result: undefined })
-    return true
+    return undefined
   }
 
-  /** Runs a catalog action with its handler. Gives false when the next calls must not run. */
-  async runHandlerCall(call: ActionCall, cx: CallContext): Promise<boolean> {
+  /** Runs a catalog action with its handler. Gives a `Stop` when the next calls must not run. */
+  async runHandlerCall(call: ActionCall, cx: CallContext): Promise<Stop | undefined> {
     const action = String(call?.action)
     const scope: Scope = { state: this.state, ...cx.repeat }
-    const params = this.validParams(action, resolveAction(call, scope).params, cx.id)
-    if (!params) return false
+    const checked = this.validParams(action, resolveAction(call, scope).params, cx.id)
+    if ('stop' in checked) return checked.stop
+    const { params } = checked
     const handler = this.handlerFor(action)
     if (!handler) {
       return this.fail(
@@ -288,27 +294,27 @@ export class Render extends Component<RenderSignature> implements RenderContext 
       )
     }
     const confirm = this.catalog.actions[action]?.confirm
-    if (confirm && !(await this.ask(action, params, confirm))) return false
+    if (confirm && !(await this.ask(action, params, confirm))) return { reported: undefined }
     return this.invoke(handler, action, params, cx)
   }
 
-  /** The params of the schema of the action, or undefined after a report of the problem. */
+  /** The params of the schema of the action, or a `Stop` after a report of the problem. */
   validParams(
     action: string,
     raw: Record<string, unknown>,
     elementId: string,
-  ): Record<string, unknown> | undefined {
+  ): { params: Record<string, unknown> } | { stop: Stop } {
     const valid = this.catalog.validateAction(action, raw)
-    if (valid.ok) return valid.props
+    if (valid.ok) return { params: valid.props }
     const unknown = valid.issues[0]?.code === 'unknown-action'
-    this.fail(
+    const stop = this.fail(
       new MarquetryError(
         unknown ? 'unknown-action' : 'invalid-params',
         unknown ? `"${action}" is not in the catalog` : `The params of "${action}" are not valid`,
         { elementId, action, issues: valid.issues },
       ),
     )
-    return undefined
+    return { stop }
   }
 
   handlerFor(action: string): ActionHandler | undefined {
@@ -321,7 +327,7 @@ export class Render extends Component<RenderSignature> implements RenderContext 
     action: string,
     params: Record<string, unknown>,
     cx: CallContext,
-  ): Promise<boolean> {
+  ): Promise<Stop | undefined> {
     const base = baseEvent(action, cx)
     let result: unknown
     try {
@@ -347,7 +353,7 @@ export class Render extends Component<RenderSignature> implements RenderContext 
       )
     }
     this.args.onAction?.({ ...base, params, result })
-    return true
+    return undefined
   }
 
   /** Shows the confirm dialog, and resolves with the answer of the user. */
