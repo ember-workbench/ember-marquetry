@@ -155,11 +155,13 @@ function openUrlAction(ctx: Scope, args: Json): ActionCall {
 }
 
 function convertAction(ctx: Scope, input: unknown): ActionCall | undefined {
-  const event = isObject(input) ? input.event : undefined
-  if (isObject(event) && typeof event.name === 'string') {
+  const field = (name: string) =>
+    isObject(input) && isObject(input[name]) ? input[name] : undefined
+  const event = field('event')
+  if (event && typeof event.name === 'string') {
     return eventAction(ctx, { ...event, name: event.name })
   }
-  const call = isObject(input) && isObject(input.functionCall) ? input.functionCall : undefined
+  const call = field('functionCall')
   if (call?.call === 'openUrl' && isObject(call.args)) return openUrlAction(ctx, call.args)
   ctx.issues.push(
     `${ctx.id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
@@ -237,6 +239,11 @@ function convertTabs(
   }
 }
 
+/** Makes a list of one id, or an empty list when the value is not an id. */
+function idList(value: unknown): string[] {
+  return isId(value) ? [value] : []
+}
+
 function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
   const { trigger, content } = component
   for (const [name, slot] of Object.entries({ trigger, content })) {
@@ -245,10 +252,7 @@ function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
     }
   }
   if (!isId(trigger) && !isId(content)) return
-  out.slots = {
-    trigger: isId(trigger) ? [trigger] : [],
-    content: isId(content) ? [content] : [],
-  }
+  out.slots = { trigger: idList(trigger), content: idList(content) }
 }
 
 /** Converts the keys of a component that become props. */
@@ -448,6 +452,20 @@ export function createA2uiConverter(): A2uiConverter {
   }
 }
 
+/** Reads JSONL text. A line that is not JSON is reported and left out. */
+function parseJsonl(text: string, issues: string[]): unknown[] {
+  const messages: unknown[] = []
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '') continue
+    try {
+      messages.push(JSON.parse(line))
+    } catch {
+      issues.push(`A line is not JSON: ${line.slice(0, 80)}`)
+    }
+  }
+  return messages
+}
+
 /** Converts a list of messages, or JSONL text, to the spec of each surface. */
 export function convertA2ui(input: string | readonly unknown[]): {
   specs: Record<string, Spec>
@@ -455,19 +473,7 @@ export function convertA2ui(input: string | readonly unknown[]): {
 } {
   const converter = createA2uiConverter()
   const issues: string[] = []
-  const messages: unknown[] = []
-  if (typeof input === 'string') {
-    for (const line of input.split(/\r?\n/)) {
-      if (line.trim() === '') continue
-      try {
-        messages.push(JSON.parse(line))
-      } catch {
-        issues.push(`A line is not JSON: ${line.slice(0, 80)}`)
-      }
-    }
-  } else {
-    messages.push(...input)
-  }
+  const messages = typeof input === 'string' ? parseJsonl(input, issues) : [...input]
   for (const message of messages) issues.push(...converter.push(message).issues)
   const specs: Record<string, Spec> = {}
   for (const id of converter.surfaceIds) specs[id] = converter.spec(id)!
