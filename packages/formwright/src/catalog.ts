@@ -78,7 +78,7 @@ const formProps = z.strictObject({
 /** The props of `Form`. `validator` is the validator that the spec names. */
 export type FormProps = z.output<typeof formProps> & { validator?: StandardSchema | undefined }
 
-function definitions(validators: Readonly<Record<string, StandardSchema>> | undefined) {
+function formDefinition(validators: Readonly<Record<string, StandardSchema>> | undefined) {
   const names = Object.keys(validators ?? {})
   const props: StandardSchema<FormProps> =
     validators && names.length > 0
@@ -92,56 +92,68 @@ function definitions(validators: Readonly<Record<string, StandardSchema>> | unde
       : formProps
 
   return {
-    Form: {
-      description:
-        'A form that edits an object in the state. Its children are Field, Fieldset and layout parts. Validation runs on submit: the validator of the app, then the schema, then the rules of each Field. Events: submit (the data is valid and is in the state), reset, invalid.',
-      props,
-      children: true,
-      events: ['submit', 'reset', 'invalid'],
-    },
-    Field: {
-      description:
-        'One labelled control of the nearest Form. "for" is a dot path in the model of the form. The rule props validate the value.',
-      props: z.strictObject({
-        for: dotPath.describe('The dot path of the value in the model: "email", "address.city".'),
-        label: z.string(),
-        hint: z.string().optional().describe('A line of help below the control.'),
-        placeholder: z.string().optional(),
-        control: z.enum(CONTROL_NAMES).optional().describe('The control. Default: input.'),
-        options: z
-          .array(
-            z.strictObject({
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              label: z.string(),
-            }),
-          )
-          .optional()
-          .describe(
-            'The choices of select, native-select, combobox, radio, checkbox-group and toggle-group. The model gets the value.',
-          ),
-        required: z.boolean().optional(),
-        min: z
-          .union([z.number(), z.string()])
-          .optional()
-          .describe('The smallest number. A text bound, such as a date, goes to the control only.'),
-        max: z
-          .union([z.number(), z.string()])
-          .optional()
-          .describe('The largest number. A text bound, such as a date, goes to the control only.'),
-        step: z.number().positive().optional().describe('The step of a number control.'),
-        minLength: count.optional(),
-        maxLength: count.optional(),
-        format: z.enum(['email', 'uri', 'date', 'date-time', 'time']).optional(),
-        disabled: z.boolean().optional(),
-        readonly: z.boolean().optional(),
-      }),
-    },
-    Fieldset: {
-      description:
-        'A group of Field children under a legend, in a Form. It only groups them: each Field still uses a full path from the model of the form.',
-      props: z.strictObject({ legend: z.string() }),
-      children: true,
-    },
+    description:
+      'A form that edits an object in the state. Its children are Field, Fieldset and layout parts. Validation runs on submit: the validator of the app, then the schema, then the rules of each Field. Events: submit (the data is valid and is in the state), reset, invalid.',
+    props,
+    children: true as const,
+    events: ['submit', 'reset', 'invalid'],
+  }
+}
+
+function fieldDefinition() {
+  return {
+    description:
+      'One labelled control of the nearest Form. "for" is a dot path in the model of the form. The rule props validate the value.',
+    props: z.strictObject({
+      for: dotPath.describe('The dot path of the value in the model: "email", "address.city".'),
+      label: z.string(),
+      hint: z.string().optional().describe('A line of help below the control.'),
+      placeholder: z.string().optional(),
+      control: z.enum(CONTROL_NAMES).optional().describe('The control. Default: input.'),
+      options: z
+        .array(
+          z.strictObject({
+            value: z.union([z.string(), z.number(), z.boolean()]),
+            label: z.string(),
+          }),
+        )
+        .optional()
+        .describe(
+          'The choices of select, native-select, combobox, radio, checkbox-group and toggle-group. The model gets the value.',
+        ),
+      required: z.boolean().optional(),
+      min: z
+        .union([z.number(), z.string()])
+        .optional()
+        .describe('The smallest number. A text bound, such as a date, goes to the control only.'),
+      max: z
+        .union([z.number(), z.string()])
+        .optional()
+        .describe('The largest number. A text bound, such as a date, goes to the control only.'),
+      step: z.number().positive().optional().describe('The step of a number control.'),
+      minLength: count.optional(),
+      maxLength: count.optional(),
+      format: z.enum(['email', 'uri', 'date', 'date-time', 'time']).optional(),
+      disabled: z.boolean().optional(),
+      readonly: z.boolean().optional(),
+    }),
+  }
+}
+
+function fieldsetDefinition() {
+  return {
+    description:
+      'A group of Field children under a legend, in a Form. It only groups them: each Field still uses a full path from the model of the form.',
+    props: z.strictObject({ legend: z.string() }),
+    children: true as const,
+  }
+}
+
+function definitions(validators: Readonly<Record<string, StandardSchema>> | undefined) {
+  return {
+    Form: formDefinition(validators),
+    Field: fieldDefinition(),
+    Fieldset: fieldsetDefinition(),
   }
 }
 
