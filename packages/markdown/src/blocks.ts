@@ -49,24 +49,31 @@ function indentOf(line: string): number {
   return line.length - line.trimStart().length
 }
 
+/**
+ * The gap after a list marker, and the first line of content. More than four spaces after the
+ * marker start an indented line in the item, and one space counts.
+ */
+function itemStart(spaces: string, rest: string): { gap: number; first: string } {
+  if (rest.trim() === '') return { gap: 1, first: '' }
+  return spaces.length > 4
+    ? { gap: 1, first: spaces.slice(1) + rest }
+    : { gap: spaces.length, first: rest }
+}
+
 function listMarker(line: string): ListMarker | undefined {
   const match = LIST.exec(line)
   if (!match) return undefined
   const indent = match[1]!.length
   const marker = match[2]!
   const ordered = match[3] !== undefined
-  const spaces = match[5] ?? ''
-  const rest = match[6] ?? ''
-  const empty = rest.trim() === ''
-  // More than four spaces after the marker start an indented line in the item; one space counts.
-  const gap = empty ? 1 : spaces.length > 4 ? 1 : spaces.length
+  const { gap, first } = itemStart(match[5] ?? '', match[6] ?? '')
   return {
     indent,
     kind: ordered ? match[4]! : marker,
     ordered,
     start: ordered ? Number(match[3]) : 1,
     content: indent + marker.length + gap,
-    first: empty ? '' : spaces.length > 4 ? spaces.slice(1) + rest : rest,
+    first,
   }
 }
 
@@ -96,15 +103,14 @@ function cells(line: string): string[] {
   let cell = ''
   for (let index = 0; index < text.length; index++) {
     const char = text[index]
-    if (char === '\\' && text[index + 1] === '|') {
-      cell += '\\|'
-      index++
-    } else if (char === '|') {
+    if (char === '|') {
       out.push(cell.trim())
       cell = ''
-    } else {
-      cell += char
+      continue
     }
+    const escaped = char === '\\' && text[index + 1] === '|'
+    cell += escaped ? '\\|' : char
+    if (escaped) index++
   }
   out.push(cell.trim())
   return out
@@ -128,188 +134,230 @@ function paragraphText(lines: string[]): string {
     .trimEnd()
 }
 
+/** A block that a reader found, and the index of the first line after it. */
+interface Found {
+  block: Block
+  next: number
+}
+
+interface Context {
+  lines: string[]
+  options: MarkdownOptions
+  depth: number
+}
+
+function fenceBlock(
+  lines: string[],
+  index: number,
+  fence: NonNullable<ReturnType<typeof fenceOf>>,
+): Found {
+  const close = new RegExp(`^ {0,3}\\${fence.char}{${fence.length},}[ \\t]*$`)
+  const body: string[] = []
+  let next = index + 1
+  let open = true
+  while (next < lines.length) {
+    const current = lines[next]!
+    next++
+    if (close.test(current)) {
+      open = false
+      break
+    }
+    body.push(current.slice(Math.min(fence.indent, indentOf(current))))
+  }
+  const lang = fence.info.split(/\s+/)[0]
+  const text = body.join('\n')
+  return { block: lang ? { type: 'code', lang, text, open } : { type: 'code', text, open }, next }
+}
+
+function quoteBlock(ctx: Context, index: number): Found {
+  const { lines } = ctx
+  const inner: string[] = []
+  let lazy = false
+  let next = index
+  while (next < lines.length) {
+    const current = lines[next]!
+    if (QUOTE.test(current)) {
+      const stripped = current.replace(QUOTE, '')
+      inner.push(stripped)
+      lazy = !isBlank(stripped) && !fenceOf(stripped)
+    } else if (lazy && !isBlank(current) && !interrupts(current)) {
+      inner.push(current)
+    } else {
+      break
+    }
+    next++
+  }
+  const children = parseLines(inner, ctx.options, ctx.depth + 1).blocks
+  return { block: { type: 'blockquote', children }, next }
+}
+
+/** The lines of the item that is being read, and what the reader knows about the lines before. */
+interface ItemState {
+  item: string[]
+  content: number
+  previousBlank: boolean
+  previousText: boolean
+}
+
+function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
+  const { lines } = ctx
+  const items: Block[][] = []
+  let loose = false
+  let state: ItemState = {
+    item: [marker.first],
+    content: marker.content,
+    previousBlank: false,
+    previousText: marker.first !== '',
+  }
+
+  const finish = () => {
+    const { item } = state
+    // Blank lines at the end belong to the list, not to the item.
+    while (item.length > 1 && isBlank(item.at(-1)!)) item.pop()
+    const parsed = parseLines(item, ctx.options, ctx.depth + 1)
+    if (parsed.starts.some((first, position) => position > 0 && isBlank(item[first - 1] ?? ''))) {
+      loose = true
+    }
+    items.push(parsed.blocks)
+  }
+
+  let next = index + 1
+  while (next < lines.length) {
+    const current = lines[next]!
+    const step = stepItem(state, marker, current)
+    if (step === 'stop') break
+    if (step === 'sibling') {
+      finish()
+      if (state.previousBlank) loose = true
+      const sibling = listMarker(current)!
+      state = {
+        item: [sibling.first],
+        content: sibling.content,
+        previousBlank: false,
+        previousText: sibling.first !== '',
+      }
+    }
+    next++
+  }
+  finish()
+  const block: Block = marker.ordered
+    ? { type: 'list', ordered: true, start: marker.start, tight: !loose, items }
+    : { type: 'list', ordered: false, tight: !loose, items }
+  return { block, next }
+}
+
+/**
+ * Adds one line to the item of a list. Gives "stop" when the line ends the list, "sibling" when it
+ * starts the next item (the line is not added), and "line" in the other cases.
+ */
+function stepItem(
+  state: ItemState,
+  marker: ListMarker,
+  current: string,
+): 'stop' | 'sibling' | 'line' {
+  if (isBlank(current)) {
+    state.item.push('')
+    state.previousBlank = true
+    state.previousText = false
+    return 'line'
+  }
+  if (indentOf(current) >= state.content) {
+    state.item.push(current.slice(state.content))
+  } else {
+    const sibling = listMarker(current)
+    if (sibling && sibling.kind === marker.kind && sibling.indent < state.content) return 'sibling'
+    // A line that cannot end a paragraph continues the paragraph of the item.
+    if (!(state.previousText && !interrupts(current))) return 'stop'
+    state.item.push(current.trim())
+  }
+  state.previousBlank = false
+  state.previousText = true
+  return 'line'
+}
+
+function tableBlock(ctx: Context, index: number): Found | undefined {
+  const { lines } = ctx
+  const inline = (text: string): Inline[] => parseInline(text, ctx.options)
+  const head = cells(lines[index]!)
+  const align = delimiterRow(lines[index + 1], head.length)
+  if (!align) return undefined
+  const rows: Inline[][][] = []
+  let next = index + 2
+  // As in GFM, the rows end at a blank line or at the start of another block. A row with no
+  // pipe is a row too, so a later chunk of the line cannot move it out of the table.
+  while (next < lines.length && !isBlank(lines[next]!) && !interrupts(lines[next]!)) {
+    const row = cells(lines[next]!)
+    rows.push(head.map((_, column) => inline(row[column] ?? '')))
+    next++
+  }
+  return { block: { type: 'table', align, head: head.map(cell => inline(cell)), rows }, next }
+}
+
+/** A paragraph, or a setext heading when a line of "=" or "-" follows it. */
+function paragraphBlock(ctx: Context, index: number): Found {
+  const { lines } = ctx
+  const paragraph = [lines[index]!]
+  let next = index + 1
+  let level: 1 | 2 | undefined
+  while (next < lines.length) {
+    const current = lines[next]!
+    const setext = SETEXT.exec(current)
+    if (setext) {
+      level = setext[1]![0] === '=' ? 1 : 2
+      next++
+      break
+    }
+    if (isBlank(current) || interrupts(current)) break
+    paragraph.push(current)
+    next++
+  }
+  const children = parseInline(paragraphText(paragraph), ctx.options)
+  return {
+    block: level ? { type: 'heading', level, children } : { type: 'paragraph', children },
+    next,
+  }
+}
+
+/** Reads the block that starts at `index`. A line that is not blank always gives a block. */
+function readBlock(ctx: Context, index: number): Found {
+  const line = ctx.lines[index]!
+  const fence = fenceOf(line)
+  if (fence) return fenceBlock(ctx.lines, index, fence)
+  const heading = atx(line)
+  if (heading) {
+    const level = heading.level as 1 | 2 | 3 | 4 | 5 | 6
+    const children = parseInline(heading.text, ctx.options)
+    return { block: { type: 'heading', level, children }, next: index + 1 }
+  }
+  if (RULE.test(line)) return { block: { type: 'rule' }, next: index + 1 }
+  if (QUOTE.test(line)) return quoteBlock(ctx, index)
+  const marker = listMarker(line)
+  if (marker) return listBlock(ctx, index, marker)
+  return (line.includes('|') ? tableBlock(ctx, index) : undefined) ?? paragraphBlock(ctx, index)
+}
+
 /** Parses lines to blocks. */
 export function parseLines(lines: string[], options: MarkdownOptions = {}, depth = 0): Parsed {
   const blocks: Block[] = []
   const starts: number[] = []
-  const inline = (text: string): Inline[] => parseInline(text, options)
   if (depth > MAX_DEPTH) {
     const text = paragraphText(lines.filter(line => !isBlank(line)))
     return text === ''
       ? { blocks, starts }
-      : { blocks: [{ type: 'paragraph', children: inline(text) }], starts: [0] }
+      : { blocks: [{ type: 'paragraph', children: parseInline(text, options) }], starts: [0] }
   }
+  const ctx: Context = { lines, options, depth }
   let index = 0
-
-  const add = (block: Block, start: number) => {
-    blocks.push(block)
-    starts.push(start)
-  }
-
   while (index < lines.length) {
-    const line = lines[index]!
-    const start = index
-
-    if (isBlank(line)) {
+    if (isBlank(lines[index]!)) {
       index++
       continue
     }
-
-    const fence = fenceOf(line)
-    if (fence) {
-      const close = new RegExp(`^ {0,3}\\${fence.char}{${fence.length},}[ \\t]*$`)
-      const body: string[] = []
-      index++
-      let open = true
-      while (index < lines.length) {
-        const current = lines[index]!
-        index++
-        if (close.test(current)) {
-          open = false
-          break
-        }
-        const strip = Math.min(fence.indent, indentOf(current))
-        body.push(current.slice(strip))
-      }
-      const lang = fence.info.split(/\s+/)[0]
-      const block: Block = { type: 'code', text: body.join('\n'), open }
-      add(lang ? { type: 'code', lang, text: block.text, open } : block, start)
-      continue
-    }
-
-    const heading = atx(line)
-    if (heading) {
-      const level = heading.level as 1 | 2 | 3 | 4 | 5 | 6
-      add({ type: 'heading', level, children: inline(heading.text) }, start)
-      index++
-      continue
-    }
-
-    if (RULE.test(line)) {
-      add({ type: 'rule' }, start)
-      index++
-      continue
-    }
-
-    if (QUOTE.test(line)) {
-      const inner: string[] = []
-      let lazy = false
-      while (index < lines.length) {
-        const current = lines[index]!
-        if (QUOTE.test(current)) {
-          const stripped = current.replace(QUOTE, '')
-          inner.push(stripped)
-          lazy = !isBlank(stripped) && !fenceOf(stripped)
-        } else if (lazy && !isBlank(current) && !interrupts(current)) {
-          inner.push(current)
-        } else {
-          break
-        }
-        index++
-      }
-      add({ type: 'blockquote', children: parseLines(inner, options, depth + 1).blocks }, start)
-      continue
-    }
-
-    const marker = listMarker(line)
-    if (marker) {
-      const items: Block[][] = []
-      let loose = false
-      let item: string[] = [marker.first]
-      let content = marker.content
-      let previousBlank = false
-      let previousText = marker.first !== ''
-
-      const finish = () => {
-        // Blank lines at the end belong to the list, not to the item.
-        while (item.length > 1 && isBlank(item.at(-1)!)) item.pop()
-        const parsed = parseLines(item, options, depth + 1)
-        if (
-          parsed.starts.some((first, position) => position > 0 && isBlank(item[first - 1] ?? ''))
-        ) {
-          loose = true
-        }
-        items.push(parsed.blocks)
-      }
-
-      index++
-      while (index < lines.length) {
-        const current = lines[index]!
-        if (isBlank(current)) {
-          item.push('')
-          previousBlank = true
-          previousText = false
-          index++
-          continue
-        }
-        if (indentOf(current) >= content) {
-          item.push(current.slice(content))
-        } else {
-          const sibling = listMarker(current)
-          if (sibling && sibling.kind === marker.kind && sibling.indent < content) {
-            finish()
-            if (previousBlank) loose = true
-            item = [sibling.first]
-            content = sibling.content
-            previousText = sibling.first !== ''
-            previousBlank = false
-            index++
-            continue
-          }
-          // A line that cannot end a paragraph continues the paragraph of the item.
-          const lazy = previousText && !interrupts(current)
-          if (!lazy) break
-          item.push(current.trim())
-        }
-        previousBlank = false
-        previousText = true
-        index++
-      }
-      finish()
-      const list: Block = marker.ordered
-        ? { type: 'list', ordered: true, start: marker.start, tight: !loose, items }
-        : { type: 'list', ordered: false, tight: !loose, items }
-      add(list, start)
-      continue
-    }
-
-    if (line.includes('|')) {
-      const head = cells(line)
-      const align = delimiterRow(lines[index + 1], head.length)
-      if (align) {
-        const rows: Inline[][][] = []
-        index += 2
-        // As in GFM, the rows end at a blank line or at the start of another block. A row with no
-        // pipe is a row too, so a later chunk of the line cannot move it out of the table.
-        while (index < lines.length && !isBlank(lines[index]!) && !interrupts(lines[index]!)) {
-          const row = cells(lines[index]!)
-          rows.push(head.map((_, column) => inline(row[column] ?? '')))
-          index++
-        }
-        add({ type: 'table', align, head: head.map(cell => inline(cell)), rows }, start)
-        continue
-      }
-    }
-
-    const paragraph = [line]
-    index++
-    let level: 1 | 2 | undefined
-    while (index < lines.length) {
-      const current = lines[index]!
-      const setext = SETEXT.exec(current)
-      if (setext) {
-        level = setext[1]![0] === '=' ? 1 : 2
-        index++
-        break
-      }
-      if (isBlank(current) || interrupts(current)) break
-      paragraph.push(current)
-      index++
-    }
-    const children = inline(paragraphText(paragraph))
-    add(level ? { type: 'heading', level, children } : { type: 'paragraph', children }, start)
+    const found = readBlock(ctx, index)
+    blocks.push(found.block)
+    starts.push(index)
+    index = found.next
   }
-
   return { blocks, starts }
 }
 

@@ -58,6 +58,27 @@ function firstFrom(list: readonly number[] | undefined, min: number): number | u
   return list[low]
 }
 
+/** Matches each "(" of a link destination to its ")". An escaped parenthesis does not count. */
+function indexParens(source: string, parens: Map<number, number>): void {
+  const open: number[] = []
+  for (let at = 0; at < source.length; at++) {
+    const char = source[at]
+    if (char === '\\' && PUNCTUATION.test(source[at + 1] ?? '')) {
+      at++
+    } else if (char === '(') {
+      open.push(at)
+    } else if (char === ')' && open.length > 0) {
+      parens.set(open.pop()!, at)
+    }
+  }
+}
+
+function pushTo<K>(map: Map<K, number[]>, key: K, value: number): void {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
 /**
  * The matches of one source, found in one pass, so that each look-up is fast. Without them, a
  * search from each opener to the end of the text is quadratic, and a long reply freezes the tab.
@@ -66,7 +87,7 @@ class Tables {
   /** For each length, the start of each backtick run of that length. */
   readonly #runs = new Map<number, number[]>()
   /** The positions that the scan from the start reaches: escapes and code spans are skipped. */
-  readonly #onWalk: Uint8Array
+  #onWalk = new Uint8Array(0)
   /** "[" to its "]". */
   readonly #brackets = new Map<number, number>()
   /** `char + length` to each run that can close emphasis. */
@@ -76,58 +97,70 @@ class Tables {
   readonly #next = new Map<string, Int32Array>()
 
   constructor(readonly source: string) {
-    const length = source.length
-    for (let at = 0; at < length;) {
+    this.#indexRuns()
+    this.#walk()
+    indexParens(this.source, this.#parens)
+  }
+
+  #indexRuns(): void {
+    const { source } = this
+    for (let at = 0; at < source.length;) {
       if (source[at] !== '`') {
         at++
         continue
       }
       const run = runLength(source, at, '`')
-      let list = this.#runs.get(run)
-      if (!list) this.#runs.set(run, (list = []))
-      list.push(at)
+      pushTo(this.#runs, run, at)
       at += run
     }
+  }
 
-    this.#onWalk = new Uint8Array(length + 1)
+  /** One scan from the start. It skips escapes and code spans, and notes brackets and closers. */
+  #walk(): void {
+    const { source } = this
+    this.#onWalk = new Uint8Array(source.length + 1)
     const open: number[] = []
-    for (let at = 0; at < length;) {
+    for (let at = 0; at < source.length;) {
       this.#onWalk[at] = 1
       const char = source[at]!
       if (char === '\\') {
         at += 2
-        continue
-      }
-      if (char === '`') {
+      } else if (char === '`') {
         const span = this.codeSpanEnd(at)
         at = span ? span.end + span.length : at + runLength(source, at, '`')
-        continue
+      } else {
+        this.#note(char, at, open)
+        at++
       }
-      if (char === '[') open.push(at)
-      else if (char === ']' && open.length > 0) this.#brackets.set(open.pop()!, at)
-      else if (
-        (char === '*' || char === '_' || char === '~') &&
-        !(this.#onWalk[at - 1] && source[at - 1] === char)
-      ) {
-        const run = runLength(source, at, char)
-        const before = source[at - 1] ?? ' '
-        const after = source[at + run] ?? ' '
-        if (!/\s/.test(before) && (char !== '_' || !ALPHANUMERIC.test(after))) {
-          const key = char + run
-          let list = this.#closers.get(key)
-          if (!list) this.#closers.set(key, (list = []))
-          list.push(at)
-        }
-      }
-      at++
     }
+  }
 
-    const parens: number[] = []
-    for (let at = 0; at < length; at++) {
-      const char = source[at]
-      if (char === '\\' && PUNCTUATION.test(source[at + 1] ?? '')) at++
-      else if (char === '(') parens.push(at)
-      else if (char === ')' && parens.length > 0) this.#parens.set(parens.pop()!, at)
+  /** Notes an opening or closing bracket, or a delimiter run that can close emphasis. */
+  #note(char: string, at: number, open: number[]): void {
+    if (char === '[') {
+      open.push(at)
+      return
+    }
+    if (char === ']') this.#closeBracket(at, open)
+    else if ('*_~'.includes(char)) this.#noteRun(char, at)
+  }
+
+  #closeBracket(at: number, open: number[]): void {
+    if (open.length > 0) this.#brackets.set(open.pop()!, at)
+  }
+
+  /** Only the first character of a run is noted. */
+  #noteRun(char: string, at: number): void {
+    if (!(this.#onWalk[at - 1] && this.source[at - 1] === char)) this.#noteCloser(char, at)
+  }
+
+  #noteCloser(char: string, at: number): void {
+    const { source } = this
+    const run = runLength(source, at, char)
+    const before = source[at - 1] ?? ' '
+    const after = source[at + run] ?? ' '
+    if (!/\s/.test(before) && (char !== '_' || !ALPHANUMERIC.test(after))) {
+      pushTo(this.#closers, char + run, at)
     }
   }
 
@@ -179,38 +212,48 @@ function indexOf(tables: Tables, char: string, from: number): number {
   return at === tables.source.length ? -1 : at
 }
 
+type Target = { url: () => string; end: number }
+
+/** A URL in "<" and ">", on one line. */
+function angleUrl(tables: Tables, index: number): Target | undefined {
+  const close = indexOf(tables, '>', index)
+  if (close === -1) return undefined
+  const line = indexOf(tables, '\n', index)
+  if (line !== -1 && line < close) return undefined
+  const from = index + 1
+  return { url: () => tables.source.slice(from, close), end: close + 1 }
+}
+
+/** A URL with no space, that ends at a space or at the ")" of the destination. */
+function plainUrl(tables: Tables, at: number, from: number): Target {
+  const paren = tables.closingParen(at)
+  const space = tables.next('space', isSpace, from)
+  const end = paren === -1 ? space : Math.min(paren, space)
+  return {
+    url: () => tables.source.slice(from, end).replace(/\\([!-/:-@[-`{-~])/g, '$1'),
+    end,
+  }
+}
+
+/** The index after the title that starts at `index`, or -1 when it does not end. */
+function skipTitle(tables: Tables, index: number): number {
+  const quote = tables.source[index]
+  if (quote !== '"' && quote !== "'" && quote !== '(') return index
+  const close = indexOf(tables, quote === '(' ? ')' : quote, index + 1)
+  return close === -1 ? -1 : tables.next('blank', notBlank, close + 1)
+}
+
 /** Reads `(url "title")` at `at`. Gives the URL and the index after ")". */
 function destination(tables: Tables, at: number): { url: string; end: number } | undefined {
   const source = tables.source
   if (source[at] !== '(') return undefined
-  let index = tables.next('blank', notBlank, at + 1)
+  const start = tables.next('blank', notBlank, at + 1)
   // The URL is read only when the destination is complete: a slice for each failed opener is
   // quadratic.
-  let url: () => string
-  if (source[index] === '<') {
-    const close = indexOf(tables, '>', index)
-    if (close === -1) return undefined
-    const line = indexOf(tables, '\n', index)
-    if (line !== -1 && line < close) return undefined
-    const from = index + 1
-    url = () => source.slice(from, close)
-    index = close + 1
-  } else {
-    const paren = tables.closingParen(at)
-    const space = tables.next('space', isSpace, index)
-    const from = index
-    const end = paren === -1 ? space : Math.min(paren, space)
-    url = () => source.slice(from, end).replace(/\\([!-/:-@[-`{-~])/g, '$1')
-    index = end
-  }
-  index = tables.next('blank', notBlank, index)
-  const quote = source[index]
-  if (quote === '"' || quote === "'" || quote === '(') {
-    const close = indexOf(tables, quote === '(' ? ')' : quote, index + 1)
-    if (close === -1) return undefined
-    index = tables.next('blank', notBlank, close + 1)
-  }
-  return source[index] === ')' ? { url: url(), end: index + 1 } : undefined
+  const target = source[start] === '<' ? angleUrl(tables, start) : plainUrl(tables, at, start)
+  if (!target) return undefined
+  const index = skipTitle(tables, tables.next('blank', notBlank, target.end))
+  return index !== -1 && source[index] === ')' ? { url: target.url(), end: index + 1 } : undefined
 }
 
 /** Nested emphasis and links deeper than this are text. The limit keeps the cost linear. */
@@ -222,145 +265,198 @@ export const MAX_INLINE_LENGTH = 20_000
 const AUTOLINK_AT = new RegExp(AUTOLINK.source.slice(1), 'y')
 const BARE_URL_AT = new RegExp(BARE_URL.source.slice(1), 'y')
 
-function parse(source: string, checks: Checks, depth: number): Inline[] {
-  const check = checks.link
-  if (depth > MAX_DEPTH) return source === '' ? [] : [{ type: 'text', text: source }]
-  const tables = new Tables(source)
-  const out: Inline[] = []
-  let index = 0
+/** The state of one parse. A handler gives the next index, or undefined when it does not match. */
+interface Scan {
+  source: string
+  checks: Checks
+  depth: number
+  tables: Tables
+  out: Inline[]
+}
 
-  while (index < source.length) {
-    const char = source[index]!
-    const next = source[index + 1] ?? ''
+type Handler = (scan: Scan, index: number) => number | undefined
 
-    if (char === '\\') {
-      if (next === '\n') {
-        out.push({ type: 'break' })
-        index += 2
-      } else if (PUNCTUATION.test(next)) {
-        pushText(out, next)
-        index += 2
-      } else {
-        pushText(out, char)
-        index++
-      }
-      continue
-    }
-
-    if (char === '\n') {
-      const last = out.at(-1)
-      if (last?.type === 'text' && / {2,}$/.test(last.text)) {
-        last.text = last.text.replace(/ +$/, '')
-        out.push({ type: 'break' })
-      } else {
-        if (last?.type === 'text') last.text = last.text.replace(/ +$/, '')
-        pushText(out, '\n')
-      }
-      index++
-      continue
-    }
-
-    if (char === '`') {
-      const span = tables.codeSpanEnd(index)
-      if (!span) {
-        const run = runLength(source, index, '`')
-        pushText(out, '`'.repeat(run))
-        index += run
-        continue
-      }
-      let text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
-      if (text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '') {
-        text = text.slice(1, -1)
-      }
-      out.push({ type: 'code', text })
-      index = span.end + span.length
-      continue
-    }
-
-    if (char === '[' || (char === '!' && next === '[')) {
-      const image = char === '!'
-      const open = image ? index + 1 : index
-      const close = tables.closingBracket(open)
-      const target = close === -1 ? undefined : destination(tables, close + 1)
-      if (target) {
-        const label = parse(source.slice(open + 1, close), checks, depth + 1)
-        if (image) {
-          const alt = plainText(label)
-          if (check(target.url) && checks.image(target.url)) {
-            out.push({ type: 'image', src: target.url, alt })
-          } else pushText(out, alt)
-        } else if (check(target.url)) {
-          out.push({ type: 'link', href: target.url, children: label })
-        } else {
-          pushAll(out, label)
-        }
-        index = target.end
-        continue
-      }
-      pushText(out, char)
-      index++
-      continue
-    }
-
-    if (char === '<') {
-      AUTOLINK_AT.lastIndex = index
-      const match = AUTOLINK_AT.exec(source)
-      if (match && check(match[1]!)) {
-        out.push({ type: 'link', href: match[1]!, children: [{ type: 'text', text: match[1]! }] })
-        index += match[0].length
-        continue
-      }
-    }
-
-    if (char === 'h' && !ALPHANUMERIC.test(source[index - 1] ?? ' ')) {
-      BARE_URL_AT.lastIndex = index
-      const match = BARE_URL_AT.exec(source)
-      if (match) {
-        let url = match[0].replace(/[.,:;!?'"]+$/, '')
-        const opens = url.match(/\(/g)?.length ?? 0
-        let closes = url.match(/\)/g)?.length ?? 0
-        while (url.endsWith(')') && opens < closes) {
-          url = url.slice(0, -1)
-          closes--
-        }
-        // A URL that the check refuses stays text, so the next "h" does not read it again.
-        if (check(url))
-          out.push({ type: 'link', href: url, children: [{ type: 'text', text: url }] })
-        else pushText(out, url)
-        index += url.length
-        continue
-      }
-    }
-
-    if (char === '*' || char === '_' || (char === '~' && next === '~')) {
-      const run = runLength(source, index, char)
-      const marker = char === '~' ? '~~' : char.repeat(run >= 2 ? 2 : 1)
-      const after = source[index + marker.length] ?? ''
-      const before = source[index - 1] ?? ' '
-      const opens =
-        run === marker.length &&
-        after !== '' &&
-        !/\s/.test(after) &&
-        (char !== '_' || !ALPHANUMERIC.test(before))
-      const close = opens ? tables.closingDelimiter(index + marker.length, marker) : -1
-      if (close !== -1) {
-        const type = char === '~' ? 'delete' : marker.length === 2 ? 'strong' : 'emphasis'
-        out.push({
-          type,
-          children: parse(source.slice(index + marker.length, close), checks, depth + 1),
-        })
-        index = close + marker.length
-        continue
-      }
-      pushText(out, char.repeat(run))
-      index += run
-      continue
-    }
-
-    pushText(out, char)
-    index++
+function escape({ source, out }: Scan, index: number): number | undefined {
+  if (source[index] !== '\\') return undefined
+  const next = source[index + 1] ?? ''
+  if (next === '\n') {
+    out.push({ type: 'break' })
+    return index + 2
   }
-  return out
+  if (PUNCTUATION.test(next)) {
+    pushText(out, next)
+    return index + 2
+  }
+  pushText(out, '\\')
+  return index + 1
+}
+
+function lineEnd({ source, out }: Scan, index: number): number | undefined {
+  if (source[index] !== '\n') return undefined
+  const last = out.at(-1)
+  if (last?.type === 'text' && / {2,}$/.test(last.text)) {
+    last.text = last.text.replace(/ +$/, '')
+    out.push({ type: 'break' })
+  } else {
+    if (last?.type === 'text') last.text = last.text.replace(/ +$/, '')
+    pushText(out, '\n')
+  }
+  return index + 1
+}
+
+function codeSpan({ source, tables, out }: Scan, index: number): number | undefined {
+  if (source[index] !== '`') return undefined
+  const span = tables.codeSpanEnd(index)
+  if (!span) {
+    const run = runLength(source, index, '`')
+    pushText(out, '`'.repeat(run))
+    return index + run
+  }
+  let text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
+  if (text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '') {
+    text = text.slice(1, -1)
+  }
+  out.push({ type: 'code', text })
+  return span.end + span.length
+}
+
+/** Adds a link or an image. A URL that a check refuses leaves the text of the label. */
+function pushTarget(scan: Scan, image: boolean, target: { url: string; label: Inline[] }): void {
+  const { out, checks } = scan
+  const { url, label } = target
+  if (image) {
+    const alt = plainText(label)
+    if (checks.link(url) && checks.image(url)) out.push({ type: 'image', src: url, alt })
+    else pushText(out, alt)
+  } else if (checks.link(url)) {
+    out.push({ type: 'link', href: url, children: label })
+  } else {
+    pushAll(out, label)
+  }
+}
+
+function bracket(scan: Scan, index: number): number | undefined {
+  const { source, tables, checks, depth, out } = scan
+  const char = source[index]!
+  if (!(char === '[' || (char === '!' && source[index + 1] === '['))) return undefined
+  const image = char === '!'
+  const open = image ? index + 1 : index
+  const close = tables.closingBracket(open)
+  const target = close === -1 ? undefined : destination(tables, close + 1)
+  if (!target) {
+    pushText(out, char)
+    return index + 1
+  }
+  const label = parse(source.slice(open + 1, close), checks, depth + 1)
+  pushTarget(scan, image, { url: target.url, label })
+  return target.end
+}
+
+function autolink({ source, checks, out }: Scan, index: number): number | undefined {
+  if (source[index] !== '<') return undefined
+  AUTOLINK_AT.lastIndex = index
+  const match = AUTOLINK_AT.exec(source)
+  if (!match || !checks.link(match[1]!)) return undefined
+  out.push({ type: 'link', href: match[1]!, children: [{ type: 'text', text: match[1]! }] })
+  return index + match[0].length
+}
+
+/** Removes the end of a bare URL that is punctuation, or a ")" with no "(". */
+function trimUrl(raw: string): string {
+  let url = raw.replace(/[.,:;!?'"]+$/, '')
+  const opens = url.match(/\(/g)?.length ?? 0
+  let closes = url.match(/\)/g)?.length ?? 0
+  while (url.endsWith(')') && opens < closes) {
+    url = url.slice(0, -1)
+    closes--
+  }
+  return url
+}
+
+function bareUrl({ source, checks, out }: Scan, index: number): number | undefined {
+  if (source[index] !== 'h' || ALPHANUMERIC.test(source[index - 1] ?? ' ')) return undefined
+  BARE_URL_AT.lastIndex = index
+  const match = BARE_URL_AT.exec(source)
+  if (!match) return undefined
+  const url = trimUrl(match[0])
+  // A URL that the check refuses stays text, so the next "h" does not read it again.
+  if (checks.link(url))
+    out.push({ type: 'link', href: url, children: [{ type: 'text', text: url }] })
+  else pushText(out, url)
+  return index + url.length
+}
+
+/** True when the delimiter run at `index` can open emphasis. */
+function opensEmphasis(source: string, index: number, marker: string): boolean {
+  const after = source[index + marker.length] ?? ''
+  const before = source[index - 1] ?? ' '
+  return (
+    runLength(source, index, source[index]!) === marker.length &&
+    after !== '' &&
+    !/\s/.test(after) &&
+    (source[index] !== '_' || !ALPHANUMERIC.test(before))
+  )
+}
+
+const EMPHASIS_TYPE: Record<string, 'delete' | 'strong' | 'emphasis'> = {
+  '~~': 'delete',
+  '**': 'strong',
+  __: 'strong',
+  '*': 'emphasis',
+  _: 'emphasis',
+}
+
+function isDelimiterStart(source: string, index: number): boolean {
+  const char = source[index]
+  return char === '*' || char === '_' || (char === '~' && source[index + 1] === '~')
+}
+
+function emphasis(scan: Scan, index: number): number | undefined {
+  const { source, tables, checks, depth, out } = scan
+  const char = source[index]!
+  if (!isDelimiterStart(source, index)) return undefined
+  const run = runLength(source, index, char)
+  const marker = char === '~' ? '~~' : char.repeat(run >= 2 ? 2 : 1)
+  const close = opensEmphasis(source, index, marker)
+    ? tables.closingDelimiter(index + marker.length, marker)
+    : -1
+  if (close === -1) {
+    pushText(out, char.repeat(run))
+    return index + run
+  }
+  const type = EMPHASIS_TYPE[marker]!
+  const children = parse(source.slice(index + marker.length, close), checks, depth + 1)
+  out.push({ type, children })
+  return close + marker.length
+}
+
+const HANDLERS: readonly Handler[] = [
+  escape,
+  lineEnd,
+  codeSpan,
+  bracket,
+  autolink,
+  bareUrl,
+  emphasis,
+]
+
+function parse(source: string, checks: Checks, depth: number): Inline[] {
+  if (depth > MAX_DEPTH) return source === '' ? [] : [{ type: 'text', text: source }]
+  const scan: Scan = { source, checks, depth, tables: new Tables(source), out: [] }
+  let index = 0
+  while (index < source.length) {
+    let next: number | undefined
+    for (const handler of HANDLERS) {
+      next = handler(scan, index)
+      if (next !== undefined) break
+    }
+    if (next === undefined) {
+      pushText(scan.out, source[index]!)
+      next = index + 1
+    }
+    index = next
+  }
+  return scan.out
 }
 
 /** Parses the inline markdown of one block. HTML stays text. */

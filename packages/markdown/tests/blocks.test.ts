@@ -233,3 +233,17 @@ describe('HTML', () => {
     expect(parseMarkdown('<script>alert(1)</script>')).toEqual([para('<script>alert(1)</script>')])
   })
 })
+
+describe('deep nesting', () => {
+  it('gives a paragraph for quotes nested deeper than the limit', () => {
+    const blocks = parseMarkdown(`${'> '.repeat(40)}deep`)
+    let block: Block | undefined = blocks[0]
+    let depth = 0
+    while (block?.type === 'blockquote') {
+      block = block.children[0]
+      depth++
+    }
+    expect(block?.type).toBe('paragraph')
+    expect(depth).toBeLessThan(40)
+  })
+})

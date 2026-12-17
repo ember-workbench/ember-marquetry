@@ -208,3 +208,26 @@ describe('isSafeUrl', () => {
     }
   })
 })
+
+describe('link destinations and bare URLs', () => {
+  it('reads a title in each quote form, and refuses a title that does not end', () => {
+    const link = (href: string) => [{ type: 'link', href, children: [text('a')] }]
+    expect(parseInline('[a](/x "t")')).toEqual(link('/x'))
+    expect(parseInline("[a](/x 't')")).toEqual(link('/x'))
+    expect(parseInline('[a](/x (t))')).toEqual(link('/x'))
+    expect(parseInline('[a](/x "t)')).toEqual([text('[a](/x "t)')])
+  })
+
+  it('refuses an angle URL that has a line end, or does not end', () => {
+    expect(parseInline('[a](<x\ny>)')).toEqual([text('[a](<x\ny>)')])
+    expect(parseInline('[a](<x)')).toEqual([text('[a](<x)')])
+  })
+
+  it('removes end punctuation and an extra ")" from a bare URL', () => {
+    expect(parseInline('see https://a.example/x).')).toEqual([
+      text('see '),
+      { type: 'link', href: 'https://a.example/x', children: [text('https://a.example/x')] },
+      text(').'),
+    ])
+  })
+})
