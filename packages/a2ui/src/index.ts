@@ -147,17 +147,20 @@ function eventAction(ctx: Scope, event: Json & { name: string }): ActionCall {
   return { action: A2UI_EVENT, params }
 }
 
+function openUrlAction(ctx: Scope, args: Json): ActionCall {
+  return {
+    action: A2UI_OPEN_URL,
+    params: { url: convertValue(ctx, args.url, `${ctx.id}.action.url`) },
+  }
+}
+
 function convertAction(ctx: Scope, input: unknown): ActionCall | undefined {
-  if (isObject(input) && isObject(input.event) && typeof input.event.name === 'string') {
-    return eventAction(ctx, { ...input.event, name: input.event.name })
+  const event = isObject(input) ? input.event : undefined
+  if (isObject(event) && typeof event.name === 'string') {
+    return eventAction(ctx, { ...event, name: event.name })
   }
   const call = isObject(input) && isObject(input.functionCall) ? input.functionCall : undefined
-  if (call?.call === 'openUrl' && isObject(call.args)) {
-    return {
-      action: A2UI_OPEN_URL,
-      params: { url: convertValue(ctx, call.args.url, `${ctx.id}.action.url`) },
-    }
-  }
+  if (call?.call === 'openUrl' && isObject(call.args)) return openUrlAction(ctx, call.args)
   ctx.issues.push(
     `${ctx.id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
   )
@@ -183,19 +186,28 @@ function templateChildren(ctx: Scope, children: { componentId: string; path: str
   return { children: [children.componentId], repeat }
 }
 
-function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
+/** Picks the children from a list, a template or a single child. */
+function pickChildren(ctx: Scope, component: Json, out: SpecElement) {
   const { children, child } = component
   if (Array.isArray(children)) {
     out.children = listChildren(ctx, children)
-  } else if (isTemplate(children)) {
+    return
+  }
+  if (isTemplate(children)) {
     const template = templateChildren(ctx, children)
     out.children = template.children
     if (template.repeat) out.repeat = template.repeat
-  } else if (isId(child)) {
-    out.children = [child]
-  } else if (children !== undefined) {
+    return
+  }
+  if (isId(child)) out.children = [child]
+  else if (children !== undefined) {
     ctx.issues.push(`${ctx.id}: "children" is not a list of ids or a template`)
   }
+}
+
+function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
+  pickChildren(ctx, component, out)
+  const { children, child } = component
   if (children === undefined && child !== undefined && !isId(child)) {
     ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(child)} is not a component id`)
   }
@@ -227,19 +239,15 @@ function convertTabs(
 
 function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
   const { trigger, content } = component
-  for (const [name, slot] of [
-    ['trigger', trigger],
-    ['content', content],
-  ] as const) {
+  for (const [name, slot] of Object.entries({ trigger, content })) {
     if (slot !== undefined && !isId(slot)) {
       ctx.issues.push(`${ctx.id}: the ${name} ${JSON.stringify(slot)} is not a component id`)
     }
   }
-  if (isId(trigger) || isId(content)) {
-    out.slots = {
-      trigger: isId(trigger) ? [trigger] : [],
-      content: isId(content) ? [content] : [],
-    }
+  if (!isId(trigger) && !isId(content)) return
+  out.slots = {
+    trigger: isId(trigger) ? [trigger] : [],
+    content: isId(content) ? [content] : [],
   }
 }
 
