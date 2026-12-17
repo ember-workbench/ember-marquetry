@@ -7,8 +7,7 @@ const cell = z.union([z.string(), z.number(), z.boolean(), z.null()])
 /** A length in pixels. The component sets it with the CSSOM, so it is a number, not CSS. */
 const pixels = z.number().positive().max(4096)
 
-/** The components that show content. */
-export function displayDefinitions(context: CatalogContext) {
+function displayPart1(context: CatalogContext) {
   return {
     Card: {
       description:
@@ -48,6 +47,11 @@ export function displayDefinitions(context: CatalogContext) {
       }),
       slots: ['action'],
     },
+  } satisfies Definitions
+}
+
+function displayPart2(context: CatalogContext) {
+  return {
     Badge: {
       description: 'A small label for a status, a count or a category.',
       props: z.strictObject({
@@ -88,6 +92,11 @@ export function displayDefinitions(context: CatalogContext) {
         max: z.number().positive().optional().describe('Default: 100.'),
       }),
     },
+  } satisfies Definitions
+}
+
+function displayPart3(context: CatalogContext) {
+  return {
     Skeleton: {
       description: 'A placeholder shape that shows while content loads.',
       props: z.strictObject({
@@ -130,6 +139,11 @@ export function displayDefinitions(context: CatalogContext) {
         label: z.string().optional().describe('The accessible name. Default: "Loading".'),
       }),
     },
+  } satisfies Definitions
+}
+
+function displayPart4(context: CatalogContext) {
+  return {
     AspectRatio: {
       description: 'A box with a fixed ratio of width to height. Its children fill the box.',
       props: z.strictObject({
@@ -169,6 +183,11 @@ export function displayDefinitions(context: CatalogContext) {
       }),
       events: ['change'],
     },
+  } satisfies Definitions
+}
+
+function displayPart5() {
+  return {
     Rating: {
       description:
         'Stars that show a rating. The user can select a rating, unless it is read-only.',
@@ -187,6 +206,17 @@ export function displayDefinitions(context: CatalogContext) {
       events: ['change'],
     },
   } satisfies Definitions
+}
+
+/** The components that show content. */
+export function displayDefinitions(context: CatalogContext) {
+  return {
+    ...displayPart1(context),
+    ...displayPart2(context),
+    ...displayPart3(context),
+    ...displayPart4(context),
+    ...displayPart5(),
+  }
 }
 
 export type DisplayDefinitions = ReturnType<typeof displayDefinitions>

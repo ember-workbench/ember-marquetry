@@ -21,6 +21,7 @@ export function controlled<T>(
  * Writes a new value to the state of a bound prop, then starts the actions of an event. Use
  * it with `fn`: `@onValueChange={{fn change @update @emit "value" "change"}}`.
  */
+// skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
 export function change(
   update: Args['update'],
   emit: Args['emit'],

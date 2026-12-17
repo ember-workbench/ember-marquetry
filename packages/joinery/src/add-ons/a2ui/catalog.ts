@@ -73,8 +73,7 @@ const align = z
 
 const iconNames = Object.keys(A2UI_ICONS) as [A2uiIconName, ...A2uiIconName[]]
 
-/** The components of the A2UI basic catalog: `@ember-marquetry/joinery/a2ui`. */
-export function a2uiDefinitions(context: CatalogContext) {
+function a2uiPart1(context: CatalogContext) {
   return {
     Text: {
       description: 'Text. The h1 to h5 variants are headings.',
@@ -114,6 +113,11 @@ export function a2uiDefinitions(context: CatalogContext) {
         weight,
       }),
     },
+  } satisfies Definitions
+}
+
+function a2uiPart2() {
+  return {
     Row: {
       description: 'Puts its children in a row.',
       props: z.strictObject({ justify, align, accessibility: named, weight }),
@@ -153,6 +157,11 @@ export function a2uiDefinitions(context: CatalogContext) {
       props: z.strictObject({ accessibility: named, weight }),
       slots: ['trigger', 'content'],
     },
+  } satisfies Definitions
+}
+
+function a2uiPart3() {
+  return {
     Divider: {
       description: 'A line between parts of the content.',
       props: z.strictObject({ axis: z.enum(['horizontal', 'vertical']).optional(), weight }),
@@ -186,6 +195,11 @@ export function a2uiDefinitions(context: CatalogContext) {
         weight,
       }),
     },
+  } satisfies Definitions
+}
+
+function a2uiPart4() {
+  return {
     ChoicePicker: {
       description: 'A list of options. The user selects one, or more with multipleSelection.',
       props: z.strictObject({
@@ -228,6 +242,16 @@ export function a2uiDefinitions(context: CatalogContext) {
         .refine(hasName, NO_NAME),
     },
   } satisfies Definitions
+}
+
+/** The components of the A2UI basic catalog: `@ember-marquetry/joinery/a2ui`. */
+export function a2uiDefinitions(context: CatalogContext) {
+  return {
+    ...a2uiPart1(context),
+    ...a2uiPart2(),
+    ...a2uiPart3(),
+    ...a2uiPart4(),
+  }
 }
 
 export type A2uiDefinitions = ReturnType<typeof a2uiDefinitions>

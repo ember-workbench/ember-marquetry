@@ -32,8 +32,7 @@ const page = {
   headingLevel: z.number().int().min(1).max(3).optional().describe('Default: 1.'),
 }
 
-/** The content parts, the layout parts, the page templates and the free grid. */
-export function layoutDefinitions(context: CatalogContext) {
+function layoutPart1(context: CatalogContext) {
   return {
     Text: {
       description: 'A paragraph of plain text.',
@@ -75,6 +74,11 @@ export function layoutDefinitions(context: CatalogContext) {
         label: z.string().optional().describe('The accessible name. Without it, a decoration.'),
       }),
     },
+  } satisfies Definitions
+}
+
+function layoutPart2() {
+  return {
     Stack: {
       description: 'Puts its children in a column or a row. Use it for most layout.',
       props: z.strictObject({
@@ -116,6 +120,11 @@ export function layoutDefinitions(context: CatalogContext) {
       }),
       children: true,
     },
+  } satisfies Definitions
+}
+
+function layoutPart3() {
+  return {
     GridAreas: {
       description:
         'A free grid with named areas. Its children are GridArea elements. Each of `areas`, `columns` and `rows` can have a value for each breakpoint.',
@@ -154,6 +163,11 @@ export function layoutDefinitions(context: CatalogContext) {
       children: true,
       slots: ['breadcrumb', 'actions', 'aside'],
     },
+  } satisfies Definitions
+}
+
+function layoutPart4() {
+  return {
     WizardPage: {
       description:
         'A page template for a task in steps. Its children are WizardStep elements. Only the current step shows. The page has Back, Next and Finish buttons.',
@@ -171,6 +185,16 @@ export function layoutDefinitions(context: CatalogContext) {
       children: true,
     },
   } satisfies Definitions
+}
+
+/** The content parts, the layout parts, the page templates and the free grid. */
+export function layoutDefinitions(context: CatalogContext) {
+  return {
+    ...layoutPart1(context),
+    ...layoutPart2(),
+    ...layoutPart3(),
+    ...layoutPart4(),
+  }
 }
 
 export type LayoutDefinitions = ReturnType<typeof layoutDefinitions>
