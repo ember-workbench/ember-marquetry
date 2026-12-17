@@ -221,3 +221,62 @@ describe('the state of the surfaces', () => {
     expect(toAgUiInput(empty, { threadId: 't', runId: 'r' })).not.toHaveProperty('context')
   })
 })
+
+describe('a thread that is not a plain object of arrays', () => {
+  const input = (value: Thread) => toAgUiInput(value, { threadId: 't', runId: 'r' })
+  const user = {
+    id: 'u',
+    role: 'user' as const,
+    status: 'done' as const,
+    parts: [{ type: 'text' as const, id: 'p', text: 'Hi' }],
+  }
+  const withMessages = (messages: unknown) => ({ ...thread, messages }) as unknown as Thread
+
+  it('reads the messages as an iterable, as a for-of loop does', () => {
+    const expected = [{ id: 'u', role: 'user', content: 'Hi' }]
+    expect(input(withMessages(new Set([user]))).messages).toEqual(expected)
+    expect(input(withMessages('')).messages).toEqual([])
+  })
+
+  it('throws a TypeError that says the messages are not iterable', () => {
+    expect(() => input(withMessages(undefined))).toThrow(
+      new TypeError('thread.messages is not iterable'),
+    )
+    expect(() => input(withMessages(5))).toThrow(new TypeError('thread.messages is not iterable'))
+  })
+
+  it('reads the parts of a message as an iterable, to find the surfaces', () => {
+    const surface = {
+      type: 'surface',
+      surfaceId: 'ui',
+      spec: { root: null, elements: {}, state: { a: 1 } },
+      errors: [],
+    }
+    const parts = {
+      map: () => [],
+      filter: () => [],
+      *[Symbol.iterator]() {
+        yield surface
+      },
+    }
+    const assistant = { id: 'a', role: 'assistant', status: 'done', parts }
+    expect(input(withMessages([assistant])).context).toEqual([
+      { description: 'The state of the surface "ui"', value: '{"a":1}' },
+    ])
+  })
+
+  it('throws on a hole in the messages, and on a hole in the parts', () => {
+    const holes: unknown[] = new Array(3)
+    holes[0] = user
+    holes[2] = user
+    expect(() => input(withMessages(holes))).toThrow(
+      new TypeError("Cannot read properties of undefined (reading 'role')"),
+    )
+    const parts: unknown[] = new Array(2)
+    parts[0] = { type: 'text', id: 'p', text: 'Hi' }
+    const holey = { ...user, parts }
+    expect(() => input(withMessages([holey]))).toThrow(
+      new TypeError("Cannot read properties of undefined (reading 'type')"),
+    )
+  })
+})
