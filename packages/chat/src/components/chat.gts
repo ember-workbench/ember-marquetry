@@ -221,16 +221,20 @@ export class Chat extends Component<ChatSignature> implements ChatContext {
       if (this.#base.status === 'streaming') {
         apply(controller.signal.aborted ? { type: 'finish', aborted: true } : { type: 'finish' })
       }
-      // Read the thread before `#latest` goes: then `#base` is `@thread`, which can be older.
-      const end = this.#base
-      const answered = this.#answered
-      this.running = false
-      this.#controller = undefined
-      this.#latest = undefined
-      this.#answered = false
-      if (answered && !controller.signal.aborted && !isDestroying(this) && !waits(end)) {
-        this.#run(end)
-      }
+      this.#endRun(controller)
+    }
+  }
+
+  #endRun(controller: AbortController): void {
+    // Read the thread before `#latest` goes: then `#base` is `@thread`, which can be older.
+    const end = this.#base
+    const answered = this.#answered
+    this.running = false
+    this.#controller = undefined
+    this.#latest = undefined
+    this.#answered = false
+    if (answered && !controller.signal.aborted && !isDestroying(this) && !waits(end)) {
+      this.#run(end)
     }
   }
 

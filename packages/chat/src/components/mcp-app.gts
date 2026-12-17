@@ -77,6 +77,23 @@ function toResult(output: unknown): CallToolResult {
   }
 }
 
+/** Sends the end of the tool call to the app. False when the call has not ended. */
+function sendResult(host: AppHost, part: ToolPart): boolean {
+  if (part.status === 'output-available') {
+    host.sendToolResult(toResult(part.output))
+    return true
+  }
+  if (part.status === 'output-error') {
+    host.sendToolCancelled(part.error ?? 'error')
+    return true
+  }
+  if (part.status === 'output-denied') {
+    host.sendToolCancelled('denied')
+    return true
+  }
+  return false
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
@@ -110,12 +127,7 @@ export class McpApp extends Component<McpAppSignature> {
       this.#inputSent = true
       host.sendToolInput(isRecord(part.input) ? part.input : {})
     }
-    if (this.#resultSent) return
-    if (part.status === 'output-available') host.sendToolResult(toResult(part.output))
-    else if (part.status === 'output-error') host.sendToolCancelled(part.error ?? 'error')
-    else if (part.status === 'output-denied') host.sendToolCancelled('denied')
-    else return
-    this.#resultSent = true
+    if (!this.#resultSent) this.#resultSent = sendResult(host, part)
   })
 
   /**
@@ -134,21 +146,50 @@ export class McpApp extends Component<McpAppSignature> {
     }
   }
 
-  async #start(frame: HTMLIFrameElement): Promise<void> {
+  /** Reads the resource of the tool. On a failure, it sets `error` and gives no resource. */
+  async #loadResource(): Promise<McpAppResource | undefined> {
     const failed = translate(this, messages.appFailed)
     const { uri } = uiResourceUri(this.args.tool)
     if (uri === undefined) {
       this.error = `${failed}: the tool "${this.args.tool.name}" has no ui:// resource`
-      return
+      return undefined
     }
-    let resource: McpAppResource
     try {
-      resource = await this.args.loadResource(uri)
+      return await this.args.loadResource(uri)
     } catch (error) {
       this.error = `${failed}: ${message(error)}`
-      return
+      return undefined
     }
-    if (this.isDestroying) return
+  }
+
+  #createHost(frame: HTMLIFrameElement, resource: McpAppResource, approved: PermissionName[]) {
+    const { proxyUrl } = this.args
+    return createAppHost({
+      window,
+      frame: frame.contentWindow!,
+      hostOrigin: window.location.origin,
+      proxyOrigin: new URL(proxyUrl, window.location.href).origin,
+      resource: {
+        html: resource.html,
+        meta: { csp: resource.csp ?? {}, permissions: resource.permissions ?? {} },
+      },
+      tool: this.args.tool,
+      serverTools: this.args.serverTools ?? [this.args.tool],
+      approvePermissions: () => approved,
+      // An app that declares a domain gets it only when the app approves it.
+      approveDomain: this.args.approveDomain ?? (() => false),
+      onOpenLink: this.args.onOpenLink,
+      onMessage: this.args.onMessage,
+      onUpdateModelContext: this.args.onUpdateModelContext,
+      onCallTool: this.#callTool(),
+      onReadResource: this.args.onReadResource,
+      onSizeChange: ({ height }) => (frame.style.height = `${height}px`),
+    })
+  }
+
+  async #start(frame: HTMLIFrameElement): Promise<void> {
+    const resource = await this.#loadResource()
+    if (!resource || this.isDestroying) return
 
     const requested = (Object.keys(PERMISSION_FEATURES) as PermissionName[]).filter(
       name => resource.permissions?.[name] !== undefined,
@@ -156,27 +197,7 @@ export class McpApp extends Component<McpAppSignature> {
     const approved = this.args.approvePermissions?.(requested) ?? []
     const { proxyUrl } = this.args
     try {
-      const host = createAppHost({
-        window,
-        frame: frame.contentWindow!,
-        hostOrigin: window.location.origin,
-        proxyOrigin: new URL(proxyUrl, window.location.href).origin,
-        resource: {
-          html: resource.html,
-          meta: { csp: resource.csp ?? {}, permissions: resource.permissions ?? {} },
-        },
-        tool: this.args.tool,
-        serverTools: this.args.serverTools ?? [this.args.tool],
-        approvePermissions: () => approved,
-        // An app that declares a domain gets it only when the app approves it.
-        approveDomain: this.args.approveDomain ?? (() => false),
-        onOpenLink: this.args.onOpenLink,
-        onMessage: this.args.onMessage,
-        onUpdateModelContext: this.args.onUpdateModelContext,
-        onCallTool: this.#callTool(),
-        onReadResource: this.args.onReadResource,
-        onSizeChange: ({ height }) => (frame.style.height = `${height}px`),
-      })
+      const host = this.#createHost(frame, resource, approved)
       registerDestructor(this, () => void host.teardown('closed'))
       host.start()
       this.host = host
@@ -187,7 +208,7 @@ export class McpApp extends Component<McpAppSignature> {
       // The host listens before the proxy page loads, so it gets the first message.
       frame.src = proxyUrl
     } catch (error) {
-      this.error = `${failed}: ${message(error)}`
+      this.error = `${translate(this, messages.appFailed)}: ${message(error)}`
     }
   }
 
