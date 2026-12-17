@@ -76,6 +76,340 @@ function template(value: string): string | undefined {
   return supported ? out : undefined
 }
 
+const UNSUPPORTED = Symbol('unsupported')
+
+/** What a conversion of one message needs: the surface and the list of issues. */
+interface Context {
+  surfaceId: string
+  issues: string[]
+}
+
+function isPathOnly(input: Json): input is { path: string } {
+  return typeof input.path === 'string' && Object.keys(input).length === 1
+}
+
+/** Converts a value that the user changes: a path becomes a two-way binding. */
+function convertBound(ctx: Context, input: unknown, where: string): unknown {
+  return isObject(input) && isPathOnly(input)
+    ? pathValue(input.path, true)
+    : convertValue(ctx, input, where)
+}
+
+/** The context of one component: its id and the shared list of issues. */
+interface Scope extends Context {
+  id: string
+}
+
+/** Makes a binding or a reference for a value that is only a `path`. */
+function pathValue(path: string, bind: boolean): unknown {
+  const absolute = path.startsWith('/')
+  const pointer = absolute ? path : `/${path}`
+  if (absolute) return bind ? { $bind: pointer } : { $state: pointer }
+  return bind ? { $bindItem: pointer } : { $item: pointer }
+}
+
+/** Converts a function call value. Returns `UNSUPPORTED` and reports it when it cannot. */
+function callValue(ctx: Context, input: Json, where: string): unknown {
+  const call = String(input.call)
+  const text = isObject(input.args) ? input.args.value : undefined
+  const converted = call === 'formatString' && typeof text === 'string' ? template(text) : undefined
+  if (converted !== undefined) return { $template: converted }
+  ctx.issues.push(
+    call === 'formatString'
+      ? `${where}: this formatString calls a function, which the converter does not support`
+      : `${where}: the function "${call}" is not supported`,
+  )
+  return UNSUPPORTED
+}
+
+function convertValue(ctx: Context, input: unknown, where: string): unknown {
+  if (Array.isArray(input)) {
+    return input
+      .map((item, i) => convertValue(ctx, item, `${where}[${i}]`))
+      .filter(v => v !== UNSUPPORTED)
+  }
+  if (!isObject(input)) return input
+  if (isPathOnly(input)) return pathValue(input.path, false)
+  if (typeof input.call === 'string') return callValue(ctx, input, where)
+  const out: Json = {}
+  for (const [key, item] of Object.entries(input)) {
+    const converted = convertValue(ctx, item, `${where}.${key}`)
+    if (converted !== UNSUPPORTED) out[key] = converted
+  }
+  return out
+}
+
+function eventAction(ctx: Scope, event: Json & { name: string }): ActionCall {
+  const params: Json = { name: event.name, surfaceId: ctx.surfaceId, sourceComponentId: ctx.id }
+  if (isObject(event.context)) {
+    params.context = convertValue(ctx, event.context, `${ctx.id}.action.context`)
+  }
+  return { action: A2UI_EVENT, params }
+}
+
+function openUrlAction(ctx: Scope, args: Json): ActionCall {
+  return {
+    action: A2UI_OPEN_URL,
+    params: { url: convertValue(ctx, args.url, `${ctx.id}.action.url`) },
+  }
+}
+
+function convertAction(ctx: Scope, input: unknown): ActionCall | undefined {
+  const field = (name: string) =>
+    isObject(input) && isObject(input[name]) ? input[name] : undefined
+  const event = field('event')
+  if (event && typeof event.name === 'string') {
+    return eventAction(ctx, { ...event, name: event.name })
+  }
+  const call = field('functionCall')
+  if (call?.call === 'openUrl' && isObject(call.args)) return openUrlAction(ctx, call.args)
+  ctx.issues.push(
+    `${ctx.id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
+  )
+  return undefined
+}
+
+/** Converts a list of child ids, and reports each item that is not an id. */
+function listChildren(ctx: Scope, children: unknown[]): string[] {
+  for (const bad of children.filter(c => !isId(c))) {
+    ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(bad)} is not a component id`)
+  }
+  return children.filter(isId)
+}
+
+function isTemplate(value: unknown): value is { componentId: string; path: string } {
+  return isObject(value) && isId(value.componentId) && typeof value.path === 'string'
+}
+
+/** Converts a template of children (`componentId` and `path`) to a child and a repeat. */
+function templateChildren(ctx: Scope, children: { componentId: string; path: string }) {
+  const repeat = children.path.startsWith('/') ? { each: children.path } : undefined
+  if (!repeat) ctx.issues.push(`${ctx.id}: a template with a relative path is not supported`)
+  return { children: [children.componentId], repeat }
+}
+
+/** Picks the children from a list, a template or a single child. */
+function pickChildren(ctx: Scope, component: Json, out: SpecElement) {
+  const { children, child } = component
+  if (Array.isArray(children)) {
+    out.children = listChildren(ctx, children)
+    return
+  }
+  if (isTemplate(children)) {
+    const template = templateChildren(ctx, children)
+    out.children = template.children
+    if (template.repeat) out.repeat = template.repeat
+    return
+  }
+  if (isId(child)) out.children = [child]
+  else if (children !== undefined) {
+    ctx.issues.push(`${ctx.id}: "children" is not a list of ids or a template`)
+  }
+}
+
+function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
+  pickChildren(ctx, component, out)
+  const { children, child } = component
+  if (children === undefined && child !== undefined && !isId(child)) {
+    ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(child)} is not a component id`)
+  }
+}
+
+/** Converts tabs to the titles and the child ids. Returns nothing when there are no tabs. */
+function convertTabs(
+  ctx: Scope,
+  tabs: unknown,
+): { titles: { title: unknown }[]; children: string[] } | undefined {
+  if (tabs === undefined) return undefined
+  if (!Array.isArray(tabs)) {
+    ctx.issues.push(`${ctx.id}: "tabs" is not a list`)
+    return undefined
+  }
+  const list = tabs.filter((tab, i) => {
+    if (!isObject(tab)) ctx.issues.push(`${ctx.id}: the tab ${i} is not an object`)
+    else if (!isId(tab.child)) ctx.issues.push(`${ctx.id}: the tab ${i} has no child id`)
+    else return true
+    return false
+  })
+  return {
+    titles: list.map((tab, i) => ({
+      title: convertValue(ctx, tab.title, `${ctx.id}.tabs[${i}].title`),
+    })),
+    children: list.map(tab => tab.child).filter(isId),
+  }
+}
+
+/** Makes a list of one id, or an empty list when the value is not an id. */
+function idList(value: unknown): string[] {
+  return isId(value) ? [value] : []
+}
+
+function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
+  const { trigger, content } = component
+  for (const [name, slot] of Object.entries({ trigger, content })) {
+    if (slot !== undefined && !isId(slot)) {
+      ctx.issues.push(`${ctx.id}: the ${name} ${JSON.stringify(slot)} is not a component id`)
+    }
+  }
+  if (!isId(trigger) && !isId(content)) return
+  out.slots = { trigger: idList(trigger), content: idList(content) }
+}
+
+/** Converts the keys of a component that become props. */
+function convertProps(ctx: Scope, type: string, component: Json): Json {
+  const props: Json = {}
+  for (const [key, raw] of Object.entries(component)) {
+    if (STRUCTURE.has(key)) continue
+    const where = `${ctx.id}.${key}`
+    const converted =
+      key === 'value' && INPUTS.has(type)
+        ? convertBound(ctx, raw, where)
+        : convertValue(ctx, raw, where)
+    if (converted !== UNSUPPORTED) props[key] = converted
+  }
+  return props
+}
+
+function convertElement(
+  ctx: Context,
+  component: Json,
+): { id: string; element: SpecElement } | undefined {
+  const { id, component: type } = component
+  if (!isId(id) || typeof type !== 'string') {
+    ctx.issues.push(
+      `A component has no valid id or no type: ${JSON.stringify(component).slice(0, 80)}`,
+    )
+    return undefined
+  }
+  const scope: Scope = { ...ctx, id }
+  const props = convertProps(scope, type, component)
+  const out: SpecElement = { type, props }
+  convertChildren(scope, component, out)
+  const tabs = convertTabs(scope, component.tabs)
+  if (tabs) {
+    props.tabs = tabs.titles
+    out.children = tabs.children
+  }
+  convertSlots(scope, component, out)
+  if (component.action !== undefined) {
+    const call = convertAction(scope, component.action)
+    if (call) out.on = { action: call }
+  }
+  if (component.checks !== undefined) ctx.issues.push(`${id}: checks are not supported`)
+  return { id, element: out }
+}
+
+/** Makes the patches for the `components` of an updateComponents message. */
+function componentOps(ctx: Context, components: unknown): PatchOp[] {
+  const ops: PatchOp[] = []
+  if (!Array.isArray(components)) ctx.issues.push('"components" is not a list')
+  for (const component of Array.isArray(components) ? components : []) {
+    if (!isObject(component)) {
+      ctx.issues.push(`A component is not an object: ${JSON.stringify(component)}`)
+      continue
+    }
+    const converted = convertElement(ctx, component)
+    if (converted) {
+      ops.push({
+        op: 'add',
+        path: `/elements/${converted.id.replace(/~/g, '~0').replace(/\//g, '~1')}`,
+        value: converted.element,
+      })
+    }
+  }
+  return ops
+}
+
+/** Makes the patch that replaces the whole data model. */
+function wholeModelOps(body: Json, hasValue: boolean, issues: string[]): PatchOp[] {
+  if (hasValue && !isObject(body.value)) {
+    issues.push('The whole data model must be an object')
+    return []
+  }
+  return [{ op: 'replace', path: '/state', value: hasValue ? body.value : {} }]
+}
+
+/** Makes the patch that removes a path. A list keeps its length: the item becomes null. */
+function removeOps(spec: Spec, path: string, segments: string[]): PatchOp[] {
+  if (getAt(spec.state, path) === undefined) return []
+  const parent = getAt(spec.state, path.slice(0, path.lastIndexOf('/')))
+  // A2UI keeps the length of a list: the item becomes empty and stays in its place.
+  if (Array.isArray(parent) && segments.length > 0) {
+    return [{ op: 'replace', path: `/state${path}`, value: null }]
+  }
+  return [{ op: 'remove', path: `/state${path}` }]
+}
+
+function dataOps(spec: Spec, body: Json, issues: string[]): PatchOp[] {
+  const path = typeof body.path === 'string' && body.path !== '/' ? body.path : ''
+  const hasValue = Object.hasOwn(body, 'value') && body.value !== undefined
+  if (path === '') return wholeModelOps(body, hasValue, issues)
+  let segments: string[]
+  try {
+    segments = parsePointer(path)
+  } catch {
+    issues.push(`"${path}" is not a JSON pointer`)
+    return []
+  }
+  if (hasValue) return [{ op: 'replace', path: `/state${path}`, value: body.value }]
+  return removeOps(spec, path, segments)
+}
+
+const MESSAGE_KEYS = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface']
+
+/** Finds the kind of a message and its body. Reports a message that has none. */
+function parseMessage(
+  message: Json,
+  issues: string[],
+): { key: string; body: Json; surfaceId: string } | undefined {
+  if (!VERSIONS.includes(message.version as string)) {
+    issues.push(`The version ${JSON.stringify(message.version)} is not v0.9 or v0.9.1`)
+  }
+  const key = MESSAGE_KEYS.find(name => isObject(message[name]))
+  const body = key ? (message[key] as Json) : undefined
+  if (!key || !body || !isId(body.surfaceId)) {
+    issues.push('The message is not an A2UI v0.9 server message with a surfaceId')
+    return undefined
+  }
+  return { key, body, surfaceId: body.surfaceId }
+}
+
+function createSurface(surfaces: Map<string, Spec>, ctx: Context, body: Json): A2uiResult {
+  const { surfaceId, issues } = ctx
+  if (surfaces.has(surfaceId)) {
+    issues.push(`The surface "${surfaceId}" already exists`)
+    return { surfaceId, ops: [], issues }
+  }
+  // The converter makes a spec only. A theme and the data model of client messages are for the app.
+  for (const key of Object.keys(body)) {
+    if (key !== 'surfaceId' && key !== 'catalogId') {
+      issues.push(`createSurface: "${key}" is not applied`)
+    }
+  }
+  const spec: Spec = { root: 'root', elements: {}, state: {} }
+  surfaces.set(surfaceId, spec)
+  return { surfaceId, ops: [{ op: 'replace', path: '', value: spec }], issues }
+}
+
+/** Applies each op to the spec. An op that does not apply is reported and left out. */
+function applyOps(
+  spec: Spec,
+  ops: PatchOp[],
+  issues: string[],
+): { next: Spec; applied: PatchOp[] } {
+  let next: unknown = spec
+  const applied: PatchOp[] = []
+  for (const op of ops) {
+    try {
+      next = applyPatch(next, op)
+      applied.push(op)
+    } catch (error) {
+      issues.push(`The patch to "${op.path}" does not apply: ${(error as Error).message}`)
+    }
+  }
+  return { next: next as Spec, applied }
+}
+
 /**
  * Converts A2UI v0.9 server messages to Marquetry spec patches. The element types keep the
  * A2UI component names (`Text`, `Column`, `Button`), so the app needs a catalog and a registry
@@ -84,204 +418,14 @@ function template(value: string): string | undefined {
 export function createA2uiConverter(): A2uiConverter {
   const surfaces = new Map<string, Spec>()
 
-  function convert(surfaceId: string, messageIssues: string[]) {
-    const UNSUPPORTED = Symbol('unsupported')
-
-    function value(input: unknown, bind: boolean, where: string): unknown {
-      if (Array.isArray(input)) {
-        return input
-          .map((item, i) => value(item, false, `${where}[${i}]`))
-          .filter(v => v !== UNSUPPORTED)
-      }
-      if (!isObject(input)) return input
-
-      if (typeof input.path === 'string' && Object.keys(input).length === 1) {
-        const absolute = input.path.startsWith('/')
-        const pointer = absolute ? input.path : `/${input.path}`
-        if (absolute) return bind ? { $bind: pointer } : { $state: pointer }
-        return bind ? { $bindItem: pointer } : { $item: pointer }
-      }
-      if (typeof input.call === 'string') {
-        const text = isObject(input.args) ? input.args.value : undefined
-        const converted =
-          input.call === 'formatString' && typeof text === 'string' ? template(text) : undefined
-        if (converted !== undefined) return { $template: converted }
-        messageIssues.push(
-          input.call === 'formatString'
-            ? `${where}: this formatString calls a function, which the converter does not support`
-            : `${where}: the function "${input.call}" is not supported`,
-        )
-        return UNSUPPORTED
-      }
-      const out: Json = {}
-      for (const [key, item] of Object.entries(input)) {
-        const converted = value(item, false, `${where}.${key}`)
-        if (converted !== UNSUPPORTED) out[key] = converted
-      }
-      return out
-    }
-
-    function action(id: string, input: unknown): ActionCall | undefined {
-      if (isObject(input) && isObject(input.event) && typeof input.event.name === 'string') {
-        const params: Json = { name: input.event.name, surfaceId, sourceComponentId: id }
-        if (isObject(input.event.context)) {
-          params.context = value(input.event.context, false, `${id}.action.context`)
-        }
-        return { action: A2UI_EVENT, params }
-      }
-      const call = isObject(input) && isObject(input.functionCall) ? input.functionCall : undefined
-      if (call?.call === 'openUrl' && isObject(call.args)) {
-        return {
-          action: A2UI_OPEN_URL,
-          params: { url: value(call.args.url, false, `${id}.action.url`) },
-        }
-      }
-      messageIssues.push(
-        `${id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
-      )
-      return undefined
-    }
-
-    function element(component: Json): { id: string; element: SpecElement } | undefined {
-      const { id, component: type } = component
-      if (!isId(id) || typeof type !== 'string') {
-        messageIssues.push(
-          `A component has no valid id or no type: ${JSON.stringify(component).slice(0, 80)}`,
-        )
-        return undefined
-      }
-      const props: Json = {}
-      const out: SpecElement = { type, props }
-
-      for (const [key, raw] of Object.entries(component)) {
-        if (STRUCTURE.has(key)) continue
-        const converted = value(raw, key === 'value' && INPUTS.has(type), `${id}.${key}`)
-        if (converted !== UNSUPPORTED) props[key] = converted
-      }
-
-      const { children, child, tabs, trigger, content } = component
-      if (Array.isArray(children)) {
-        out.children = children.filter(isId)
-        for (const bad of children.filter(c => !isId(c))) {
-          messageIssues.push(`${id}: the child ${JSON.stringify(bad)} is not a component id`)
-        }
-      } else if (
-        isObject(children) &&
-        isId(children.componentId) &&
-        typeof children.path === 'string'
-      ) {
-        out.children = [children.componentId]
-        if (children.path.startsWith('/')) out.repeat = { each: children.path }
-        else messageIssues.push(`${id}: a template with a relative path is not supported`)
-      } else if (isId(child)) {
-        out.children = [child]
-      } else if (children !== undefined) {
-        messageIssues.push(`${id}: "children" is not a list of ids or a template`)
-      }
-      if (children === undefined && child !== undefined && !isId(child)) {
-        messageIssues.push(`${id}: the child ${JSON.stringify(child)} is not a component id`)
-      }
-      if (tabs !== undefined && !Array.isArray(tabs)) {
-        messageIssues.push(`${id}: "tabs" is not a list`)
-      }
-      if (Array.isArray(tabs)) {
-        const list = tabs.filter((tab, i) => {
-          if (!isObject(tab)) messageIssues.push(`${id}: the tab ${i} is not an object`)
-          else if (!isId(tab.child)) messageIssues.push(`${id}: the tab ${i} has no child id`)
-          else return true
-          return false
-        })
-        props.tabs = list.map((tab, i) => ({
-          title: value(tab.title, false, `${id}.tabs[${i}].title`),
-        }))
-        out.children = list.map(tab => tab.child).filter(isId)
-      }
-      for (const [name, slot] of [
-        ['trigger', trigger],
-        ['content', content],
-      ] as const) {
-        if (slot !== undefined && !isId(slot)) {
-          messageIssues.push(`${id}: the ${name} ${JSON.stringify(slot)} is not a component id`)
-        }
-      }
-      if (isId(trigger) || isId(content)) {
-        out.slots = {
-          trigger: isId(trigger) ? [trigger] : [],
-          content: isId(content) ? [content] : [],
-        }
-      }
-      if (component.action !== undefined) {
-        const call = action(id, component.action)
-        if (call) out.on = { action: call }
-      }
-      if (component.checks !== undefined) {
-        messageIssues.push(`${id}: checks are not supported`)
-      }
-      return { id, element: out }
-    }
-
-    return { element }
-  }
-
-  function dataOps(spec: Spec, body: Json, issues: string[]): PatchOp[] {
-    const path = typeof body.path === 'string' && body.path !== '/' ? body.path : ''
-    const hasValue = Object.hasOwn(body, 'value') && body.value !== undefined
-    if (path === '') {
-      if (hasValue && !isObject(body.value)) {
-        issues.push('The whole data model must be an object')
-        return []
-      }
-      return [{ op: 'replace', path: '/state', value: hasValue ? body.value : {} }]
-    }
-    let segments: string[]
-    try {
-      segments = parsePointer(path)
-    } catch {
-      issues.push(`"${path}" is not a JSON pointer`)
-      return []
-    }
-    if (hasValue) return [{ op: 'replace', path: `/state${path}`, value: body.value }]
-    if (getAt(spec.state, path) === undefined) return []
-    const parent = getAt(spec.state, path.slice(0, path.lastIndexOf('/')))
-    // A2UI keeps the length of a list: the item becomes empty and stays in its place.
-    if (Array.isArray(parent) && segments.length > 0) {
-      return [{ op: 'replace', path: `/state${path}`, value: null }]
-    }
-    return [{ op: 'remove', path: `/state${path}` }]
-  }
-
   function push(message: unknown): A2uiResult {
     const issues: string[] = []
     if (!isObject(message)) return { ops: [], issues: ['The message is not an object'] }
-    if (!VERSIONS.includes(message.version as string)) {
-      issues.push(`The version ${JSON.stringify(message.version)} is not v0.9 or v0.9.1`)
-    }
-    const key = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface'].find(
-      name => isObject(message[name]),
-    )
-    const body = key ? (message[key] as Json) : undefined
-    if (!key || !body || !isId(body.surfaceId)) {
-      issues.push('The message is not an A2UI v0.9 server message with a surfaceId')
-      return { ops: [], issues }
-    }
-    const surfaceId = body.surfaceId
+    const parsed = parseMessage(message, issues)
+    if (!parsed) return { ops: [], issues }
+    const { key, body, surfaceId } = parsed
+    if (key === 'createSurface') return createSurface(surfaces, { surfaceId, issues }, body)
     const current = surfaces.get(surfaceId)
-
-    if (key === 'createSurface') {
-      if (current) {
-        issues.push(`The surface "${surfaceId}" already exists`)
-        return { surfaceId, ops: [], issues }
-      }
-      // The converter makes a spec only. A theme and the data model of client messages are for the app.
-      for (const key of Object.keys(body)) {
-        if (key !== 'surfaceId' && key !== 'catalogId') {
-          issues.push(`createSurface: "${key}" is not applied`)
-        }
-      }
-      const spec: Spec = { root: 'root', elements: {}, state: {} }
-      surfaces.set(surfaceId, spec)
-      return { surfaceId, ops: [{ op: 'replace', path: '', value: spec }], issues }
-    }
     if (!current) {
       issues.push(`The surface "${surfaceId}" does not exist`)
       return { surfaceId, ops: [], issues }
@@ -290,37 +434,12 @@ export function createA2uiConverter(): A2uiConverter {
       surfaces.delete(surfaceId)
       return { surfaceId, ops: [], deleted: true, issues }
     }
-
-    const ops: PatchOp[] = []
-    if (key === 'updateComponents') {
-      const { element } = convert(surfaceId, issues)
-      if (!Array.isArray(body.components)) issues.push('"components" is not a list')
-      for (const component of Array.isArray(body.components) ? body.components : []) {
-        if (!isObject(component))
-          issues.push(`A component is not an object: ${JSON.stringify(component)}`)
-        const converted = isObject(component) ? element(component) : undefined
-        if (converted)
-          ops.push({
-            op: 'add',
-            path: `/elements/${converted.id.replace(/~/g, '~0').replace(/\//g, '~1')}`,
-            value: converted.element,
-          })
-      }
-    } else {
-      ops.push(...dataOps(current, body, issues))
-    }
-    // An op that does not apply is reported and left out, so the client applies the same ops.
-    let next: unknown = current
-    const applied: PatchOp[] = []
-    for (const op of ops) {
-      try {
-        next = applyPatch(next, op)
-        applied.push(op)
-      } catch (error) {
-        issues.push(`The patch to "${op.path}" does not apply: ${(error as Error).message}`)
-      }
-    }
-    surfaces.set(surfaceId, next as Spec)
+    const ops =
+      key === 'updateComponents'
+        ? componentOps({ surfaceId, issues }, body.components)
+        : dataOps(current, body, issues)
+    const { next, applied } = applyOps(current, ops, issues)
+    surfaces.set(surfaceId, next)
     return { surfaceId, ops: applied, issues }
   }
 
@@ -333,6 +452,20 @@ export function createA2uiConverter(): A2uiConverter {
   }
 }
 
+/** Reads JSONL text. A line that is not JSON is reported and left out. */
+function parseJsonl(text: string, issues: string[]): unknown[] {
+  const messages: unknown[] = []
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '') continue
+    try {
+      messages.push(JSON.parse(line))
+    } catch {
+      issues.push(`A line is not JSON: ${line.slice(0, 80)}`)
+    }
+  }
+  return messages
+}
+
 /** Converts a list of messages, or JSONL text, to the spec of each surface. */
 export function convertA2ui(input: string | readonly unknown[]): {
   specs: Record<string, Spec>
@@ -340,19 +473,7 @@ export function convertA2ui(input: string | readonly unknown[]): {
 } {
   const converter = createA2uiConverter()
   const issues: string[] = []
-  const messages: unknown[] = []
-  if (typeof input === 'string') {
-    for (const line of input.split(/\r?\n/)) {
-      if (line.trim() === '') continue
-      try {
-        messages.push(JSON.parse(line))
-      } catch {
-        issues.push(`A line is not JSON: ${line.slice(0, 80)}`)
-      }
-    }
-  } else {
-    messages.push(...input)
-  }
+  const messages = typeof input === 'string' ? parseJsonl(input, issues) : [...input]
   for (const message of messages) issues.push(...converter.push(message).issues)
   const specs: Record<string, Spec> = {}
   for (const id of converter.surfaceIds) specs[id] = converter.spec(id)!
