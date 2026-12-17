@@ -145,30 +145,264 @@ const FORMATS: Record<string, (text: string) => boolean> = {
   time: text => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(text),
 }
 
+const TYPE_TESTS: Record<string, (value: unknown) => boolean> = {
+  string: value => typeof value === 'string',
+  number: value => typeof value === 'number' && Number.isFinite(value),
+  integer: value => typeof value === 'number' && Number.isInteger(value),
+  boolean: value => typeof value === 'boolean',
+  object: isObject,
+  array: Array.isArray,
+  null: value => value === null,
+}
+
 function typeMatches(type: string, value: unknown): boolean {
-  switch (type) {
-    case 'string':
-      return typeof value === 'string'
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value)
-    case 'integer':
-      return typeof value === 'number' && Number.isInteger(value)
-    case 'boolean':
-      return typeof value === 'boolean'
-    case 'object':
-      return isObject(value)
-    case 'array':
-      return Array.isArray(value)
-    case 'null':
-      return value === null
-    default:
-      return false
-  }
+  return Object.hasOwn(TYPE_TESTS, type) && TYPE_TESTS[type]!(value)
 }
 
 const empty = (value: unknown) => value === undefined || value === null || value === ''
 
 class TooDeep extends Error {}
+
+interface Context {
+  messages: JsonSchemaMessages
+  issues: string[]
+}
+
+type Node = Record<string, unknown>
+
+const where = (path: Path) => (path.length === 0 ? 'the root' : path.join('.'))
+
+function reportUnsupported(node: Node, path: Path, issues: string[]) {
+  for (const key of Object.keys(node)) {
+    if (SUPPORTED.has(key) || ANNOTATIONS.has(key)) continue
+    issues.push(
+      key === 'pattern'
+        ? `"pattern" at ${where(path)} is not supported: a regular expression from a model can stop the page`
+        : `"${key}" at ${where(path)} is not supported`,
+    )
+  }
+  if (typeof node.format === 'string' && !FORMATS[node.format]) {
+    issues.push(`The format "${node.format}" at ${where(path)} is not supported`)
+  }
+}
+
+function typeChecks(node: Node, { messages }: Context): Check[] {
+  const types =
+    typeof node.type === 'string' ? [node.type] : Array.isArray(node.type) ? node.type : undefined
+  if (!types) return []
+  return [
+    (value, at, out) => {
+      if (!types.some(type => typeMatches(String(type), value))) {
+        out.push({ message: messages.type(String(types[0])), path: at })
+      }
+    },
+  ]
+}
+
+function valueChecks(node: Node, { messages }: Context): Check[] {
+  const checks: Check[] = []
+  if (Array.isArray(node.enum)) {
+    const values = node.enum
+    checks.push((value, at, out) => {
+      if (!values.some(item => deepEqual(item, value)))
+        out.push({ message: messages.enum(), path: at })
+    })
+  }
+  if (own(node, 'const')) {
+    const expected = node.const
+    checks.push((value, at, out) => {
+      if (!deepEqual(expected, value)) out.push({ message: messages.enum(), path: at })
+    })
+  }
+  return checks
+}
+
+type LimitKey =
+  | 'minimum'
+  | 'maximum'
+  | 'exclusiveMinimum'
+  | 'exclusiveMaximum'
+  | 'multipleOf'
+  | 'minLength'
+  | 'maxLength'
+  | 'minItems'
+  | 'maxItems'
+
+/** A keyword with a number: `measure` reads the number of a value, or nothing if it does not apply. */
+interface LimitRule {
+  key: LimitKey
+  measure: (value: unknown) => number | undefined
+  fails: (measured: number, limit: number) => boolean
+}
+
+const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefined)
+const lengthOfText = (value: unknown) => (typeof value === 'string' ? [...value].length : undefined)
+const lengthOfList = (value: unknown) => (Array.isArray(value) ? value.length : undefined)
+
+const SCALAR_RULES: LimitRule[] = [
+  { key: 'minimum', measure: numberOf, fails: (value, limit) => value < limit },
+  { key: 'maximum', measure: numberOf, fails: (value, limit) => value > limit },
+  { key: 'exclusiveMinimum', measure: numberOf, fails: (value, limit) => value <= limit },
+  { key: 'exclusiveMaximum', measure: numberOf, fails: (value, limit) => value >= limit },
+  {
+    key: 'multipleOf',
+    measure: numberOf,
+    fails: (value, step) => {
+      if (step <= 0) return false
+      const ratio = value / step
+      return Math.abs(ratio - Math.round(ratio)) > 1e-9
+    },
+  },
+  { key: 'minLength', measure: lengthOfText, fails: (size, limit) => size < limit },
+  { key: 'maxLength', measure: lengthOfText, fails: (size, limit) => size > limit },
+]
+
+const LIST_RULES: LimitRule[] = [
+  { key: 'minItems', measure: lengthOfList, fails: (size, limit) => size < limit },
+  { key: 'maxItems', measure: lengthOfList, fails: (size, limit) => size > limit },
+]
+
+function limitChecks(node: Node, rules: LimitRule[], { messages }: Context): Check[] {
+  const checks: Check[] = []
+  for (const { key, measure, fails } of rules) {
+    const limit = node[key]
+    if (typeof limit !== 'number') continue
+    const message = messages[key] as (limit: number) => string
+    checks.push((value, at, out) => {
+      const measured = measure(value)
+      if (measured !== undefined && fails(measured, limit)) {
+        out.push({ message: message(limit), path: at })
+      }
+    })
+  }
+  return checks
+}
+
+function formatChecks(node: Node, { messages }: Context): Check[] {
+  if (typeof node.format !== 'string' || !FORMATS[node.format]) return []
+  const format = node.format
+  const test = FORMATS[format]!
+  return [
+    (value, at, out) => {
+      if (typeof value === 'string' && !test(value))
+        out.push({ message: messages.format(format), path: at })
+    },
+  ]
+}
+
+function uniqueChecks(node: Node, { messages }: Context): Check[] {
+  if (node.uniqueItems !== true) return []
+  return [
+    (value, at, out) => {
+      if (Array.isArray(value) && new Set(value.map(stableKey)).size !== value.length) {
+        out.push({ message: messages.uniqueItems(), path: at })
+      }
+    },
+  ]
+}
+
+/** Where a node is: its path and its depth. */
+interface Place {
+  path: Path
+  depth: number
+}
+
+function itemChecks(node: Node, { path, depth }: Place, context: Context): Check[] {
+  if (Array.isArray(node.items)) {
+    context.issues.push(`"items" as a list at ${where(path)} is not supported`)
+  }
+  if (!isObject(node.items)) return []
+  const item = compileNode(node.items, [...path, '*'], depth + 1, context)
+  return [
+    (value, at, out) => {
+      if (Array.isArray(value)) value.forEach((entry, index) => item(entry, [...at, index], out))
+    },
+  ]
+}
+
+/** The checks of an object: the required keys, the known keys and the other keys. */
+interface ObjectRules {
+  required: string[]
+  children: (readonly [string, Check])[]
+  known: Set<string>
+  closed: boolean
+  extra: Check | undefined
+  messages: JsonSchemaMessages
+}
+
+/** The object that a check reads, where it is in the document, and where the issues go. */
+interface Target {
+  value: Node
+  at: Path
+  out: Issue[]
+}
+
+function checkRequired(rules: ObjectRules, { value, at, out }: Target) {
+  for (const key of rules.required) {
+    if (!own(value, key) || empty(value[key]))
+      out.push({ message: rules.messages.required(), path: [...at, key] })
+  }
+}
+
+function checkOthers(rules: ObjectRules, { value, at, out }: Target) {
+  const { known, extra, messages } = rules
+  for (const key of Object.keys(value)) {
+    if (known.has(key)) continue
+    if (extra) extra(value[key], [...at, key], out)
+    else out.push({ message: messages.additionalProperties(), path: [...at, key] })
+  }
+}
+
+function checkObject(rules: ObjectRules): Check {
+  const { children, closed, extra } = rules
+  return (value, at, out) => {
+    if (!isObject(value)) return
+    checkRequired(rules, { value, at, out })
+    for (const [key, check] of children) {
+      // An optional property with no value has nothing to check.
+      if (own(value, key) && !empty(value[key])) check(value[key], [...at, key], out)
+    }
+    if (closed || extra) checkOthers(rules, { value, at, out })
+  }
+}
+
+function propertyChecks(node: Node, { path, depth }: Place, context: Context): Check[] {
+  const properties = isObject(node.properties) ? node.properties : {}
+  const required = Array.isArray(node.required)
+    ? node.required.filter(key => typeof key === 'string')
+    : []
+  const children = Object.entries(properties).map(
+    ([key, child]) => [key, compileNode(child, [...path, key], depth + 1, context)] as const,
+  )
+  const extra = isObject(node.additionalProperties)
+    ? compileNode(node.additionalProperties, [...path, '*'], depth + 1, context)
+    : undefined
+  const closed = node.additionalProperties === false
+  if (required.length === 0 && children.length === 0 && !closed && !extra) return []
+  const known = new Set(Object.keys(properties))
+  return [checkObject({ required, children, known, closed, extra, messages: context.messages })]
+}
+
+function compileNode(node: unknown, path: Path, depth: number, context: Context): Check {
+  if (depth > MAX_DEPTH) throw new TooDeep()
+  if (!isObject(node)) return () => {}
+
+  reportUnsupported(node, path, context.issues)
+  const place: Place = { path, depth }
+  const checks: Check[] = [
+    ...typeChecks(node, context),
+    ...valueChecks(node, context),
+    ...limitChecks(node, SCALAR_RULES, context),
+    ...formatChecks(node, context),
+    ...limitChecks(node, LIST_RULES, context),
+    ...uniqueChecks(node, context),
+    ...itemChecks(node, place, context),
+    ...propertyChecks(node, place, context),
+  ]
+  return (value, at, out) => {
+    for (const check of checks) check(value, at, out)
+  }
+}
 
 /**
  * Compiles a subset of JSON Schema to a Standard Schema validator, for forms that a model
@@ -182,173 +416,14 @@ export function compileJsonSchema(
 ): { validator: StandardSchema<unknown>; issues: string[] } {
   const messages = { ...defaultJsonSchemaMessages, ...options.messages }
   const issues: string[] = []
-  const where = (path: Path) => (path.length === 0 ? 'the root' : path.join('.'))
-
-  function compile(node: unknown, path: Path, depth: number): Check {
-    if (depth > MAX_DEPTH) throw new TooDeep()
-    if (!isObject(node)) return () => {}
-
-    for (const key of Object.keys(node)) {
-      if (SUPPORTED.has(key) || ANNOTATIONS.has(key)) continue
-      issues.push(
-        key === 'pattern'
-          ? `"pattern" at ${where(path)} is not supported: a regular expression from a model can stop the page`
-          : `"${key}" at ${where(path)} is not supported`,
-      )
-    }
-    if (typeof node.format === 'string' && !FORMATS[node.format]) {
-      issues.push(`The format "${node.format}" at ${where(path)} is not supported`)
-    }
-
-    const checks: Check[] = []
-    const types =
-      typeof node.type === 'string' ? [node.type] : Array.isArray(node.type) ? node.type : undefined
-    if (types) {
-      checks.push((value, at, out) => {
-        if (!types.some(type => typeMatches(String(type), value))) {
-          out.push({ message: messages.type(String(types[0])), path: at })
-        }
-      })
-    }
-    if (Array.isArray(node.enum)) {
-      const values = node.enum
-      checks.push((value, at, out) => {
-        if (!values.some(item => deepEqual(item, value)))
-          out.push({ message: messages.enum(), path: at })
-      })
-    }
-    if (own(node, 'const')) {
-      const expected = node.const
-      checks.push((value, at, out) => {
-        if (!deepEqual(expected, value)) out.push({ message: messages.enum(), path: at })
-      })
-    }
-
-    const number = (
-      key: keyof JsonSchemaMessages,
-      fails: (value: number, limit: number) => boolean,
-    ) => {
-      const limit = node[key]
-      if (typeof limit !== 'number') return
-      checks.push((value, at, out) => {
-        if (typeof value === 'number' && fails(value, limit)) {
-          out.push({ message: (messages[key] as (limit: number) => string)(limit), path: at })
-        }
-      })
-    }
-    number('minimum', (value, limit) => value < limit)
-    number('maximum', (value, limit) => value > limit)
-    number('exclusiveMinimum', (value, limit) => value <= limit)
-    number('exclusiveMaximum', (value, limit) => value >= limit)
-    number('multipleOf', (value, step) => {
-      if (step <= 0) return false
-      const ratio = value / step
-      return Math.abs(ratio - Math.round(ratio)) > 1e-9
-    })
-
-    const length = (
-      key: 'minLength' | 'maxLength',
-      fails: (length: number, limit: number) => boolean,
-    ) => {
-      const limit = node[key]
-      if (typeof limit !== 'number') return
-      checks.push((value, at, out) => {
-        if (typeof value === 'string' && fails([...value].length, limit)) {
-          out.push({ message: messages[key](limit), path: at })
-        }
-      })
-    }
-    length('minLength', (size, limit) => size < limit)
-    length('maxLength', (size, limit) => size > limit)
-
-    if (typeof node.format === 'string' && FORMATS[node.format]) {
-      const format = node.format
-      const test = FORMATS[format]!
-      checks.push((value, at, out) => {
-        if (typeof value === 'string' && !test(value))
-          out.push({ message: messages.format(format), path: at })
-      })
-    }
-
-    const items = (
-      key: 'minItems' | 'maxItems',
-      fails: (size: number, limit: number) => boolean,
-    ) => {
-      const limit = node[key]
-      if (typeof limit !== 'number') return
-      checks.push((value, at, out) => {
-        if (Array.isArray(value) && fails(value.length, limit))
-          out.push({ message: messages[key](limit), path: at })
-      })
-    }
-    items('minItems', (size, limit) => size < limit)
-    items('maxItems', (size, limit) => size > limit)
-    if (node.uniqueItems === true) {
-      checks.push((value, at, out) => {
-        if (Array.isArray(value) && new Set(value.map(stableKey)).size !== value.length) {
-          out.push({ message: messages.uniqueItems(), path: at })
-        }
-      })
-    }
-    if (Array.isArray(node.items)) {
-      issues.push(`"items" as a list at ${where(path)} is not supported`)
-    }
-    if (isObject(node.items)) {
-      const item = compile(node.items, [...path, '*'], depth + 1)
-      checks.push((value, at, out) => {
-        if (Array.isArray(value)) value.forEach((entry, index) => item(entry, [...at, index], out))
-      })
-    }
-
-    const properties = isObject(node.properties) ? node.properties : {}
-    const required = Array.isArray(node.required)
-      ? node.required.filter(key => typeof key === 'string')
-      : []
-    const children = Object.entries(properties).map(
-      ([key, child]) => [key, compile(child, [...path, key], depth + 1)] as const,
-    )
-    const extra = isObject(node.additionalProperties)
-      ? compile(node.additionalProperties, [...path, '*'], depth + 1)
-      : undefined
-    if (
-      required.length > 0 ||
-      children.length > 0 ||
-      node.additionalProperties === false ||
-      extra
-    ) {
-      const known = new Set(Object.keys(properties))
-      const closed = node.additionalProperties === false
-      checks.push((value, at, out) => {
-        if (!isObject(value)) return
-        for (const key of required) {
-          if (!own(value, key) || empty(value[key]))
-            out.push({ message: messages.required(), path: [...at, key] })
-        }
-        for (const [key, check] of children) {
-          // An optional property with no value has nothing to check.
-          if (own(value, key) && !empty(value[key])) check(value[key], [...at, key], out)
-        }
-        if (closed || extra) {
-          for (const key of Object.keys(value)) {
-            if (known.has(key)) continue
-            if (extra) extra(value[key], [...at, key], out)
-            else out.push({ message: messages.additionalProperties(), path: [...at, key] })
-          }
-        }
-      })
-    }
-
-    return (value, at, out) => {
-      for (const check of checks) check(value, at, out)
-    }
-  }
+  const context: Context = { messages, issues }
 
   let root: Check = () => {}
   if (!isObject(schema)) {
     issues.push('The schema is not an object')
   } else {
     try {
-      root = compile(schema, [], 1)
+      root = compileNode(schema, [], 1, context)
     } catch (error) {
       if (!(error instanceof TooDeep)) throw error
       issues.length = 0
