@@ -216,37 +216,85 @@ function finish(thread: Thread, status: MessageStatus, error?: string): Thread {
   return next
 }
 
-/**
- * Applies one agent event to a thread, and returns the new thread. The input does not change.
- * Only the objects on the path to the change are new, so a renderer can compare identities.
- */
-export function reduceThread(thread: Thread, event: AgentEvent): Thread {
+type EventOf<T extends AgentEvent['type']> = Extract<AgentEvent, { type: T }>
+type RunEvent = EventOf<'run-start' | 'state' | 'state-patch' | 'error' | 'finish'>
+type ToolEvent = EventOf<
+  'tool-call-start' | 'tool-call-delta' | 'tool-call' | 'tool-approval-request' | 'tool-result'
+>
+
+const RUN_EVENTS: ReadonlySet<string> = new Set([
+  'run-start',
+  'state',
+  'state-patch',
+  'error',
+  'finish',
+])
+const TOOL_EVENTS: ReadonlySet<string> = new Set([
+  'tool-call-start',
+  'tool-call-delta',
+  'tool-call',
+  'tool-approval-request',
+  'tool-result',
+])
+
+const isRunEvent = (event: AgentEvent): event is RunEvent => RUN_EVENTS.has(event.type)
+const isToolEvent = (event: AgentEvent): event is ToolEvent => TOOL_EVENTS.has(event.type)
+
+function startRun(thread: Thread, event: EventOf<'run-start'>): Thread {
+  const last = thread.messages.at(-1)
+  if (last?.role === 'assistant' && last.status === 'streaming' && last.parts.length > 0) {
+    thread = finish(thread, 'done')
+  }
+  const message: ThreadMessage = {
+    id: event.messageId || nextId('assistant'),
+    role: 'assistant',
+    status: 'streaming',
+    parts: [],
+  }
+  const reuse =
+    thread.messages.at(-1)?.role === 'assistant' && thread.messages.at(-1)!.status === 'streaming'
+  const messages = reuse
+    ? replaceAt(thread.messages, thread.messages.length - 1, message)
+    : [...thread.messages, message]
+  const { error: _error, ...rest } = thread
+  return { ...rest, status: 'streaming', messages }
+}
+
+function patchState(thread: Thread, event: EventOf<'state-patch'>): Thread {
+  let state = thread.state
+  try {
+    for (const op of event.ops) state = applyPatch(state, op)
+  } catch (error) {
+    return { ...thread, stateErrors: [...thread.stateErrors, (error as Error).message] }
+  }
+  return { ...thread, state }
+}
+
+function reduceRun(thread: Thread, event: RunEvent): Thread {
   switch (event.type) {
-    case 'run-start': {
-      const last = thread.messages.at(-1)
-      if (last?.role === 'assistant' && last.status === 'streaming' && last.parts.length > 0) {
-        thread = finish(thread, 'done')
-      }
-      const message: ThreadMessage = {
-        id: event.messageId || nextId('assistant'),
-        role: 'assistant',
-        status: 'streaming',
-        parts: [],
-      }
-      const reuse =
-        thread.messages.at(-1)?.role === 'assistant' &&
-        thread.messages.at(-1)!.status === 'streaming'
-      const messages = reuse
-        ? replaceAt(thread.messages, thread.messages.length - 1, message)
-        : [...thread.messages, message]
-      const { error: _error, ...rest } = thread
-      return { ...rest, status: 'streaming', messages }
-    }
-    case 'text':
-    case 'reasoning':
-      return appendText(thread, event.type, event.messageId, event.delta)
-    case 'spec':
-      return applySpec(thread, event)
+    case 'run-start':
+      return startRun(thread, event)
+    case 'state':
+      return { ...thread, state: event.snapshot }
+    case 'state-patch':
+      return patchState(thread, event)
+    case 'error':
+      return finish(thread, 'error', event.message)
+    case 'finish':
+      // The error ended the run. A finish after it does not make the run a success.
+      if (thread.status === 'error') return thread
+      return finish(thread, event.aborted ? 'aborted' : 'done')
+  }
+}
+
+function askApproval(part: ToolPart, event: EventOf<'tool-approval-request'>): ToolPart {
+  const next: ToolPart = { ...part, status: 'approval-requested', approvalId: event.approvalId }
+  if (event.reason !== undefined) next.reason = event.reason
+  return next
+}
+
+function reduceTool(thread: Thread, event: ToolEvent): Thread {
+  switch (event.type) {
     case 'tool-call-start':
       return editTool(thread, event.toolCallId, event.toolName, part => part)
     case 'tool-call-delta':
@@ -262,50 +310,44 @@ export function reduceThread(thread: Thread, event: AgentEvent): Thread {
         input: event.input,
       }))
     case 'tool-approval-request':
-      return editTool(thread, event.toolCallId, '', part => {
-        const next: ToolPart = {
-          ...part,
-          status: 'approval-requested',
-          approvalId: event.approvalId,
-        }
-        if (event.reason !== undefined) next.reason = event.reason
-        return next
-      })
+      return editTool(thread, event.toolCallId, '', part => askApproval(part, event))
     case 'tool-result':
       return editTool(thread, event.toolCallId, '', part =>
         event.error !== undefined
           ? { ...part, status: 'output-error', error: event.error }
           : { ...part, status: 'output-available', output: event.output },
       )
-    case 'data': {
-      if (event.transient) return thread
-      const part: MessagePart = { type: 'data', name: event.name, data: event.data }
-      if (event.id !== undefined) part.id = event.id
-      return editParts(thread, parts => {
-        const index =
-          event.id === undefined
-            ? -1
-            : parts.findIndex(p => p.type === 'data' && p.name === event.name && p.id === event.id)
-        return index === -1 ? [...parts, part] : replaceAt(parts, index, part)
-      })
-    }
-    case 'state':
-      return { ...thread, state: event.snapshot }
-    case 'state-patch': {
-      let state = thread.state
-      try {
-        for (const op of event.ops) state = applyPatch(state, op)
-      } catch (error) {
-        return { ...thread, stateErrors: [...thread.stateErrors, (error as Error).message] }
-      }
-      return { ...thread, state }
-    }
-    case 'error':
-      return finish(thread, 'error', event.message)
-    case 'finish':
-      // The error ended the run. A finish after it does not make the run a success.
-      if (thread.status === 'error') return thread
-      return finish(thread, event.aborted ? 'aborted' : 'done')
+  }
+}
+
+function addData(thread: Thread, event: EventOf<'data'>): Thread {
+  if (event.transient) return thread
+  const part: MessagePart = { type: 'data', name: event.name, data: event.data }
+  if (event.id !== undefined) part.id = event.id
+  return editParts(thread, parts => {
+    const index =
+      event.id === undefined
+        ? -1
+        : parts.findIndex(p => p.type === 'data' && p.name === event.name && p.id === event.id)
+    return index === -1 ? [...parts, part] : replaceAt(parts, index, part)
+  })
+}
+
+/**
+ * Applies one agent event to a thread, and returns the new thread. The input does not change.
+ * Only the objects on the path to the change are new, so a renderer can compare identities.
+ */
+export function reduceThread(thread: Thread, event: AgentEvent): Thread {
+  if (isRunEvent(event)) return reduceRun(thread, event)
+  if (isToolEvent(event)) return reduceTool(thread, event)
+  switch (event.type) {
+    case 'text':
+    case 'reasoning':
+      return appendText(thread, event.type, event.messageId, event.delta)
+    case 'spec':
+      return applySpec(thread, event)
+    case 'data':
+      return addData(thread, event)
   }
 }
 
