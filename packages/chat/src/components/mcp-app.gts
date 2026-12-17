@@ -79,11 +79,19 @@ function toResult(output: unknown): CallToolResult {
 
 /** Sends the end of the tool call to the app. False when the call has not ended. */
 function sendResult(host: AppHost, part: ToolPart): boolean {
-  if (part.status === 'output-available') host.sendToolResult(toResult(part.output))
-  else if (part.status === 'output-error') host.sendToolCancelled(part.error ?? 'error')
-  else if (part.status === 'output-denied') host.sendToolCancelled('denied')
-  else return false
-  return true
+  if (part.status === 'output-available') {
+    host.sendToolResult(toResult(part.output))
+    return true
+  }
+  if (part.status === 'output-error') {
+    host.sendToolCancelled(part.error ?? 'error')
+    return true
+  }
+  if (part.status === 'output-denied') {
+    host.sendToolCancelled('denied')
+    return true
+  }
+  return false
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
