@@ -461,3 +461,27 @@ describe('the converter does not stop or drop silently', () => {
     ])
   })
 })
+
+describe('input that is not valid', () => {
+  it('reports a data path that is not a JSON pointer, and makes no patch', () => {
+    const { spec, issues } = specOf({
+      version: V,
+      updateDataModel: { surfaceId: 's', path: 'name', value: 'Ada' },
+    })
+    expect(spec.state).toEqual({})
+    expect(issues).toEqual(['"name" is not a JSON pointer'])
+  })
+
+  it('reports a component that is not an object, and continues', () => {
+    const { spec, issues } = specOf(components('text' as never, { id: 'a', component: 'Text' }))
+    expect(issues).toEqual(['A component is not an object: "text"'])
+    expect(Object.keys(spec.elements)).toEqual(['a'])
+  })
+
+  it('reports a function that is not formatString', () => {
+    const { issues } = specOf(
+      components({ id: 'a', component: 'Text', text: { call: 'now', args: {} } }),
+    )
+    expect(issues).toEqual(['a.text: the function "now" is not supported'])
+  })
+})
