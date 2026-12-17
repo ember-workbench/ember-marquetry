@@ -95,6 +95,11 @@ function convertBound(ctx: Context, input: unknown, where: string): unknown {
     : convertValue(ctx, input, where)
 }
 
+/** The context of one component: its id and the shared list of issues. */
+interface Scope extends Context {
+  id: string
+}
+
 /** Makes a binding or a reference for a value that is only a `path`. */
 function pathValue(path: string, bind: boolean): unknown {
   const absolute = path.startsWith('/')
@@ -134,35 +139,35 @@ function convertValue(ctx: Context, input: unknown, where: string): unknown {
   return out
 }
 
-function eventAction(ctx: Context, id: string, event: Json & { name: string }): ActionCall {
-  const params: Json = { name: event.name, surfaceId: ctx.surfaceId, sourceComponentId: id }
+function eventAction(ctx: Scope, event: Json & { name: string }): ActionCall {
+  const params: Json = { name: event.name, surfaceId: ctx.surfaceId, sourceComponentId: ctx.id }
   if (isObject(event.context)) {
-    params.context = convertValue(ctx, event.context, `${id}.action.context`)
+    params.context = convertValue(ctx, event.context, `${ctx.id}.action.context`)
   }
   return { action: A2UI_EVENT, params }
 }
 
-function convertAction(ctx: Context, id: string, input: unknown): ActionCall | undefined {
+function convertAction(ctx: Scope, input: unknown): ActionCall | undefined {
   if (isObject(input) && isObject(input.event) && typeof input.event.name === 'string') {
-    return eventAction(ctx, id, { ...input.event, name: input.event.name })
+    return eventAction(ctx, { ...input.event, name: input.event.name })
   }
   const call = isObject(input) && isObject(input.functionCall) ? input.functionCall : undefined
   if (call?.call === 'openUrl' && isObject(call.args)) {
     return {
       action: A2UI_OPEN_URL,
-      params: { url: convertValue(ctx, call.args.url, `${id}.action.url`) },
+      params: { url: convertValue(ctx, call.args.url, `${ctx.id}.action.url`) },
     }
   }
   ctx.issues.push(
-    `${id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
+    `${ctx.id}: the action ${call ? `"${String(call.call)}"` : JSON.stringify(input)} is not supported`,
   )
   return undefined
 }
 
 /** Converts a list of child ids, and reports each item that is not an id. */
-function listChildren(ctx: Context, id: string, children: unknown[]): string[] {
+function listChildren(ctx: Scope, children: unknown[]): string[] {
   for (const bad of children.filter(c => !isId(c))) {
-    ctx.issues.push(`${id}: the child ${JSON.stringify(bad)} is not a component id`)
+    ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(bad)} is not a component id`)
   }
   return children.filter(isId)
 }
@@ -172,67 +177,62 @@ function isTemplate(value: unknown): value is { componentId: string; path: strin
 }
 
 /** Converts a template of children (`componentId` and `path`) to a child and a repeat. */
-function templateChildren(
-  ctx: Context,
-  id: string,
-  children: { componentId: string; path: string },
-) {
+function templateChildren(ctx: Scope, children: { componentId: string; path: string }) {
   const repeat = children.path.startsWith('/') ? { each: children.path } : undefined
-  if (!repeat) ctx.issues.push(`${id}: a template with a relative path is not supported`)
+  if (!repeat) ctx.issues.push(`${ctx.id}: a template with a relative path is not supported`)
   return { children: [children.componentId], repeat }
 }
 
-function convertChildren(ctx: Context, id: string, component: Json, out: SpecElement) {
+function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
   const { children, child } = component
   if (Array.isArray(children)) {
-    out.children = listChildren(ctx, id, children)
+    out.children = listChildren(ctx, children)
   } else if (isTemplate(children)) {
-    const template = templateChildren(ctx, id, children)
+    const template = templateChildren(ctx, children)
     out.children = template.children
     if (template.repeat) out.repeat = template.repeat
   } else if (isId(child)) {
     out.children = [child]
   } else if (children !== undefined) {
-    ctx.issues.push(`${id}: "children" is not a list of ids or a template`)
+    ctx.issues.push(`${ctx.id}: "children" is not a list of ids or a template`)
   }
   if (children === undefined && child !== undefined && !isId(child)) {
-    ctx.issues.push(`${id}: the child ${JSON.stringify(child)} is not a component id`)
+    ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(child)} is not a component id`)
   }
 }
 
 /** Converts tabs to the titles and the child ids. Returns nothing when there are no tabs. */
 function convertTabs(
-  ctx: Context,
-  id: string,
+  ctx: Scope,
   tabs: unknown,
 ): { titles: { title: unknown }[]; children: string[] } | undefined {
   if (tabs === undefined) return undefined
   if (!Array.isArray(tabs)) {
-    ctx.issues.push(`${id}: "tabs" is not a list`)
+    ctx.issues.push(`${ctx.id}: "tabs" is not a list`)
     return undefined
   }
   const list = tabs.filter((tab, i) => {
-    if (!isObject(tab)) ctx.issues.push(`${id}: the tab ${i} is not an object`)
-    else if (!isId(tab.child)) ctx.issues.push(`${id}: the tab ${i} has no child id`)
+    if (!isObject(tab)) ctx.issues.push(`${ctx.id}: the tab ${i} is not an object`)
+    else if (!isId(tab.child)) ctx.issues.push(`${ctx.id}: the tab ${i} has no child id`)
     else return true
     return false
   })
   return {
     titles: list.map((tab, i) => ({
-      title: convertValue(ctx, tab.title, `${id}.tabs[${i}].title`),
+      title: convertValue(ctx, tab.title, `${ctx.id}.tabs[${i}].title`),
     })),
     children: list.map(tab => tab.child).filter(isId),
   }
 }
 
-function convertSlots(ctx: Context, id: string, component: Json, out: SpecElement) {
+function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
   const { trigger, content } = component
   for (const [name, slot] of [
     ['trigger', trigger],
     ['content', content],
   ] as const) {
     if (slot !== undefined && !isId(slot)) {
-      ctx.issues.push(`${id}: the ${name} ${JSON.stringify(slot)} is not a component id`)
+      ctx.issues.push(`${ctx.id}: the ${name} ${JSON.stringify(slot)} is not a component id`)
     }
   }
   if (isId(trigger) || isId(content)) {
@@ -244,11 +244,11 @@ function convertSlots(ctx: Context, id: string, component: Json, out: SpecElemen
 }
 
 /** Converts the keys of a component that become props. */
-function convertProps(ctx: Context, id: string, type: string, component: Json): Json {
+function convertProps(ctx: Scope, type: string, component: Json): Json {
   const props: Json = {}
   for (const [key, raw] of Object.entries(component)) {
     if (STRUCTURE.has(key)) continue
-    const where = `${id}.${key}`
+    const where = `${ctx.id}.${key}`
     const converted =
       key === 'value' && INPUTS.has(type)
         ? convertBound(ctx, raw, where)
@@ -269,17 +269,18 @@ function convertElement(
     )
     return undefined
   }
-  const props = convertProps(ctx, id, type, component)
+  const scope: Scope = { ...ctx, id }
+  const props = convertProps(scope, type, component)
   const out: SpecElement = { type, props }
-  convertChildren(ctx, id, component, out)
-  const tabs = convertTabs(ctx, id, component.tabs)
+  convertChildren(scope, component, out)
+  const tabs = convertTabs(scope, component.tabs)
   if (tabs) {
     props.tabs = tabs.titles
     out.children = tabs.children
   }
-  convertSlots(ctx, id, component, out)
+  convertSlots(scope, component, out)
   if (component.action !== undefined) {
-    const call = convertAction(ctx, id, component.action)
+    const call = convertAction(scope, component.action)
     if (call) out.on = { action: call }
   }
   if (component.checks !== undefined) ctx.issues.push(`${id}: checks are not supported`)
@@ -361,12 +362,8 @@ function parseMessage(
   return { key, body, surfaceId: body.surfaceId }
 }
 
-function createSurface(
-  surfaces: Map<string, Spec>,
-  surfaceId: string,
-  body: Json,
-  issues: string[],
-): A2uiResult {
+function createSurface(surfaces: Map<string, Spec>, ctx: Context, body: Json): A2uiResult {
+  const { surfaceId, issues } = ctx
   if (surfaces.has(surfaceId)) {
     issues.push(`The surface "${surfaceId}" already exists`)
     return { surfaceId, ops: [], issues }
@@ -415,7 +412,7 @@ export function createA2uiConverter(): A2uiConverter {
     const parsed = parseMessage(message, issues)
     if (!parsed) return { ops: [], issues }
     const { key, body, surfaceId } = parsed
-    if (key === 'createSurface') return createSurface(surfaces, surfaceId, body, issues)
+    if (key === 'createSurface') return createSurface(surfaces, { surfaceId, issues }, body)
     const current = surfaces.get(surfaceId)
     if (!current) {
       issues.push(`The surface "${surfaceId}" does not exist`)
