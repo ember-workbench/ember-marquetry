@@ -27,6 +27,16 @@ export interface UiMessageOptions {
   specPart?: string
 }
 
+function approvalOf(
+  part: Extract<MessagePart, { type: 'tool' }>,
+  id: string,
+): { id: string; approved?: boolean; reason?: string } {
+  const approval: { id: string; approved?: boolean; reason?: string } = { id }
+  if (part.approved !== undefined) approval.approved = part.approved
+  if (part.reason !== undefined && part.approved === false) approval.reason = part.reason
+  return approval
+}
+
 function toolPart(part: Extract<MessagePart, { type: 'tool' }>): UiMessagePart {
   const out: Extract<UiMessagePart, { toolCallId: string }> = {
     type: `tool-${part.toolName}`,
@@ -37,11 +47,7 @@ function toolPart(part: Extract<MessagePart, { type: 'tool' }>): UiMessagePart {
   if (part.status !== 'input-streaming') out.input = part.input
   if (part.status === 'output-available') out.output = part.output
   if (part.status === 'output-error') out.errorText = part.error ?? ''
-  if (part.approvalId !== undefined) {
-    out.approval = { id: part.approvalId }
-    if (part.approved !== undefined) out.approval.approved = part.approved
-    if (part.reason !== undefined && part.approved === false) out.approval.reason = part.reason
-  }
+  if (part.approvalId !== undefined) out.approval = approvalOf(part, part.approvalId)
   return out
 }
 
