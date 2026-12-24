@@ -88,22 +88,23 @@ const Code: TOC<{ Args: { code: string; language: string | undefined } }> = <tem
   </CodeBlock>
 </template>
 
-type BlockArgs = { Args: { block: Block; tight?: boolean } }
+/** Ember 6.12 reserves the name `@block`, so the argument is `@node`. */
+type BlockArgs = { Args: { node: Block; tight?: boolean } }
 
 /** A paragraph, a heading or code. In a tight list, a paragraph shows its text with no `<p>`. */
 const TextBlock: TOC<BlockArgs> = <template>
   {{! This line keeps the indent of the blocks, and so the white space of the page. }}
-    {{#let (as @block "paragraph") as |b|}}
+    {{#let (as @node "paragraph") as |b|}}
       {{#if b}}
         {{#if @tight}}<Inlines @inlines={{b.children}} />{{else}}<p><Inlines
               @inlines={{b.children}}
             /></p>{{/if}}
       {{/if}}
     {{/let}}
-    {{#let (as @block "heading") as |b|}}
+    {{#let (as @node "heading") as |b|}}
       {{#if b}}<Heading @level={{b.level}} @inlines={{b.children}} />{{/if}}
     {{/let}}
-    {{#let (as @block "code") as |b|}}
+    {{#let (as @node "code") as |b|}}
       {{#if b}}<Code @code={{b.text}} @language={{b.lang}} />{{/if}}
     {{/let}}
 </template>
@@ -111,7 +112,7 @@ const TextBlock: TOC<BlockArgs> = <template>
 /** A list or a quote: the blocks that hold blocks. */
 const NestedBlock: TOC<BlockArgs> = <template>
   {{! This line keeps the indent of the blocks, and so the white space of the page. }}
-    {{#let (as @block "list") as |b|}}
+    {{#let (as @node "list") as |b|}}
       {{#if b}}
         {{#if b.ordered}}
           <ol start={{b.start}}>
@@ -124,7 +125,7 @@ const NestedBlock: TOC<BlockArgs> = <template>
         {{/if}}
       {{/if}}
     {{/let}}
-    {{#let (as @block "blockquote") as |b|}}
+    {{#let (as @node "blockquote") as |b|}}
       {{#if b}}<blockquote><Blocks @blocks={{b.children}} /></blockquote>{{/if}}
     {{/let}}
 </template>
@@ -132,8 +133,8 @@ const NestedBlock: TOC<BlockArgs> = <template>
 /** A rule or a table. */
 const RuleOrTable: TOC<BlockArgs> = <template>
   {{! This line keeps the indent of the blocks, and so the white space of the page. }}
-    {{#let (as @block "rule") as |b|}}{{#if b}}<hr />{{/if}}{{/let}}
-    {{#let (as @block "table") as |b|}}
+    {{#let (as @node "rule") as |b|}}{{#if b}}<hr />{{/if}}{{/let}}
+    {{#let (as @node "table") as |b|}}
       {{#if b}}
         <Table as |t|>
           <t.Header>
@@ -156,8 +157,8 @@ const RuleOrTable: TOC<BlockArgs> = <template>
 /** Each component shows its types of block, and nothing for the other types. */
 const Blocks: TOC<{ Args: { blocks: Block[]; tight?: boolean } }> = <template>
   {{#each @blocks as |block|~}}
-    <TextBlock @block={{block}} @tight={{@tight}} /><NestedBlock @block={{block}} /><RuleOrTable
-      @block={{block}}
+    <TextBlock @node={{block}} @tight={{@tight}} /><NestedBlock @node={{block}} /><RuleOrTable
+      @node={{block}}
     />
   {{~/each}}
 </template>
