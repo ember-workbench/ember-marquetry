@@ -1,9 +1,18 @@
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
+import type { TOC } from '@ember/component/template-only'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { ArrowUpDown } from 'lucide'
-import { Badge, Button, Checkbox, Icon, Input, Table } from '@ember-joinery/ember'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Icon,
+  Input,
+  Table,
+  type TableParts,
+} from '@ember-joinery/ember'
 import type { CheckedState } from '@ember-joinery/primitives/checkbox'
 import {
   DataTable as JoineryDataTable,
@@ -23,6 +32,8 @@ import {
   sortFn_text,
   tableFeatures,
   type Column,
+  type DataTableParts,
+  type HeaderGroup,
   type PaginationState,
   type RowSelectionState,
   type Row as TableRow,
@@ -77,6 +88,69 @@ const toggleRow = (row: TableRow<Features, Row>, checked: CheckedState): void =>
 /** Ascending on the first click, then descending. */
 const toggleSorting = (column: Column<Features, Row>): void =>
   column.toggleSorting(column.getIsSorted() === 'asc')
+
+interface RowSignature<Extra> {
+  Args: {
+    t: TableParts
+    dt: DataTableParts<Features, Row>
+    /** The component that holds the table and its texts. */
+    view: DataTable
+    props: Props
+  } & Extra
+}
+
+const HeadRow: TOC<RowSignature<{ group: HeaderGroup<Features, Row> }>> = <template>
+            <@t.Row>
+              {{#if @props.selectable}}
+                <@t.Head {{@dt.head SELECT_HEAD}}>
+                  <Checkbox
+                    @checked={{pageSelection @view.table}}
+                    @onCheckedChange={{fn toggleAllPageRows @view.table}}
+                    aria-label={{@view.selectAllLabel}}
+                  />
+                </@t.Head>
+              {{/if}}
+              {{#each @group.headers key="id" as |header|}}
+                {{#let (@view.specOf header.column.id) as |spec|}}
+                  <@t.Head data-align={{spec.align}} class="mq-table-cell" {{@dt.head header}}>
+                    {{#if spec.sortable}}
+                      <Button @variant="ghost" {{on "click" (fn toggleSorting header.column)}}>
+                        {{spec.label}}
+                        <Icon @icon={{ArrowUpDown}} />
+                      </Button>
+                    {{else}}
+                      {{spec.label}}
+                    {{/if}}
+                  </@t.Head>
+                {{/let}}
+              {{/each}}
+            </@t.Row>
+    {{! This line keeps the indent of the row, and so the white space of the table. }}
+</template>
+
+const BodyRow: TOC<RowSignature<{ row: TableRow<Features, Row> }>> = <template>
+              <@t.Row data-state={{if (@row.getIsSelected) "selected"}} {{@dt.row @row}}>
+                {{#if @props.selectable}}
+                  <@t.Cell>
+                    <Checkbox
+                      @checked={{(@row.getIsSelected)}}
+                      @onCheckedChange={{fn toggleRow @row}}
+                      aria-label={{@view.selectRowLabel}}
+                    />
+                  </@t.Cell>
+                {{/if}}
+                {{#each @props.columns as |column|}}
+                  <@t.Cell data-align={{column.align}} class="mq-table-cell">
+                    {{#if (isBadge column.format)}}
+                      <Badge @variant="secondary">{{@view.text @row.original column}}</Badge>
+                    {{else}}
+                      {{@view.text @row.original column}}
+                    {{/if}}
+                  </@t.Cell>
+                {{/each}}
+              </@t.Row>
+    {{! This line keeps the indent of the row, and so the white space of the table. }}
+</template>
 
 export class DataTable extends Component<Signature> {
   /** The selection without a binding. */
@@ -190,58 +264,15 @@ export class DataTable extends Component<Signature> {
       <Table as |t|>
         {{#if @props.caption}}<t.Caption>{{@props.caption}}</t.Caption>{{/if}}
         <t.Header>
-          {{#each (this.table.getHeaderGroups) key="id" as |group|}}
-            <t.Row>
-              {{#if @props.selectable}}
-                <t.Head {{dt.head SELECT_HEAD}}>
-                  <Checkbox
-                    @checked={{pageSelection this.table}}
-                    @onCheckedChange={{fn toggleAllPageRows this.table}}
-                    aria-label={{this.selectAllLabel}}
-                  />
-                </t.Head>
-              {{/if}}
-              {{#each group.headers key="id" as |header|}}
-                {{#let (this.specOf header.column.id) as |spec|}}
-                  <t.Head data-align={{spec.align}} class="mq-table-cell" {{dt.head header}}>
-                    {{#if spec.sortable}}
-                      <Button @variant="ghost" {{on "click" (fn toggleSorting header.column)}}>
-                        {{spec.label}}
-                        <Icon @icon={{ArrowUpDown}} />
-                      </Button>
-                    {{else}}
-                      {{spec.label}}
-                    {{/if}}
-                  </t.Head>
-                {{/let}}
-              {{/each}}
-            </t.Row>
-          {{/each}}
+          {{#each (this.table.getHeaderGroups) key="id" as |group|~}}
+            <HeadRow @t={{t}} @dt={{dt}} @view={{this}} @props={{@props}} @group={{group}} />
+          {{~/each}}
         </t.Header>
         <t.Body>
           {{#let (this.table.getRowModel) as |model|}}
-            {{#each model.rows key="id" as |row|}}
-              <t.Row data-state={{if (row.getIsSelected) "selected"}} {{dt.row row}}>
-                {{#if @props.selectable}}
-                  <t.Cell>
-                    <Checkbox
-                      @checked={{(row.getIsSelected)}}
-                      @onCheckedChange={{fn toggleRow row}}
-                      aria-label={{this.selectRowLabel}}
-                    />
-                  </t.Cell>
-                {{/if}}
-                {{#each @props.columns as |column|}}
-                  <t.Cell data-align={{column.align}} class="mq-table-cell">
-                    {{#if (isBadge column.format)}}
-                      <Badge @variant="secondary">{{this.text row.original column}}</Badge>
-                    {{else}}
-                      {{this.text row.original column}}
-                    {{/if}}
-                  </t.Cell>
-                {{/each}}
-              </t.Row>
-            {{else}}
+            {{#each model.rows key="id" as |row|~}}
+              <BodyRow @t={{t}} @dt={{dt}} @view={{this}} @props={{@props}} @row={{row}} />
+            {{~else}}
               <t.Row>
                 <t.Cell colspan={{this.columnCount}}>{{this.emptyText}}</t.Cell>
               </t.Row>
