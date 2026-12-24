@@ -1,4 +1,4 @@
-import { isPlainObject, joinPointer, parsePointer, safeGetAt } from './pointer'
+import { isPlainObject, joinPointer, parsePointer, safeGetAt, setOwn } from './pointer'
 
 /** What an expression reads: the state, and the item of the nearest repeat. */
 export interface Scope {
@@ -89,7 +89,7 @@ export function resolve(value: unknown, scope: Scope): unknown {
   if (reader) return reader[1](value, scope)
 
   const out: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value)) out[key] = resolve(item, scope)
+  for (const [key, item] of Object.entries(value)) setOwn(out, key, resolve(item, scope))
   return out
 }
 
@@ -118,9 +118,9 @@ export function resolveProps(
   const bindings: Record<string, string> = {}
   if (!isPlainObject(props)) return { props: resolved, bindings }
   for (const [name, value] of Object.entries(props)) {
-    resolved[name] = resolve(value, scope)
+    setOwn(resolved, name, resolve(value, scope))
     const path = bindingPath(value, scope)
-    if (path !== undefined) bindings[name] = path
+    if (path !== undefined) setOwn(bindings, name, path)
   }
   return { props: resolved, bindings }
 }

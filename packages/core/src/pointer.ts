@@ -9,6 +9,15 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Writes an own key. A plain write of `__proto__` sets the prototype of the object instead. */
+export function setOwn(object: Record<string, unknown>, key: string, value: unknown): void {
+  if (key !== '__proto__') object[key] = value
+  else {
+    const descriptor = { value, writable: true, enumerable: true, configurable: true }
+    Object.defineProperty(object, key, descriptor)
+  }
+}
+
 /** Splits an RFC 6901 JSON pointer into its segments. */
 export function parsePointer(pointer: string): string[] {
   if (pointer === '') return []
