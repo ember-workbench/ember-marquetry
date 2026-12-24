@@ -320,6 +320,17 @@ function codeSpan({ source, tables, out }: Scan, index: number): number | undefi
   return span.end + span.length
 }
 
+/** The nodes of a label, with the text of each link in it. HTML has no link in a link. */
+function withoutLinks(nodes: Inline[]): Inline[] {
+  const out: Inline[] = []
+  for (const node of nodes) {
+    if (node.type === 'link') pushAll(out, withoutLinks(node.children))
+    else if ('children' in node) out.push({ ...node, children: withoutLinks(node.children) })
+    else pushAll(out, [node])
+  }
+  return out
+}
+
 /** Adds a link or an image. A URL that a check refuses leaves the text of the label. */
 function pushTarget(scan: Scan, image: boolean, target: { url: string; label: Inline[] }): void {
   const { out, checks } = scan
@@ -329,7 +340,7 @@ function pushTarget(scan: Scan, image: boolean, target: { url: string; label: In
     if (checks.link(url) && checks.image(url)) out.push({ type: 'image', src: url, alt })
     else pushText(out, alt)
   } else if (checks.link(url)) {
-    out.push({ type: 'link', href: url, children: label })
+    out.push({ type: 'link', href: url, children: withoutLinks(label) })
   } else {
     pushAll(out, label)
   }

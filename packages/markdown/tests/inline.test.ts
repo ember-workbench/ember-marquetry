@@ -94,6 +94,23 @@ describe('links', () => {
     expect(parseInline('[a] [b](')).toEqual([text('[a] [b](')])
   })
 
+  it('keeps a link in the label of a link as text, because HTML has no nested links', () => {
+    const link = (href: string, ...children: unknown[]) => ({ type: 'link', href, children })
+    expect(parseInline('[https://a.dev](https://b.dev)')).toEqual([
+      link('https://b.dev', text('https://a.dev')),
+    ])
+    expect(parseInline('[x [y](/z) *<https://q.dev> `c`*](/k)')).toEqual([
+      link('/k', text('x y '), {
+        type: 'emphasis',
+        children: [text('https://q.dev '), { type: 'code', text: 'c' }],
+      }),
+    ])
+    // With no link around them, the links stay.
+    expect(parseInline('[https://a.dev](javascript:x)')).toEqual([
+      link('https://a.dev', text('https://a.dev')),
+    ])
+  })
+
   it('uses the URL check of the caller', () => {
     const only = (href: string) => href.startsWith('https://ok.dev/')
     expect(parseInline('[a](https://ok.dev/x) [b](https://no.dev)', { isSafeUrl: only })).toEqual([
