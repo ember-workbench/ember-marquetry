@@ -108,6 +108,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export class McpApp extends Component<McpAppSignature> {
   @tracked error: string | undefined
   @tracked host: AppHost | undefined
+  /** The app that this component shows: the tool, the resource and the proxy page. */
+  #app: string | undefined
+  /** The same host as `host`, for code that must not track it. */
+  #started: AppHost | undefined
   #inputSent = false
   #resultSent = false
 
@@ -115,9 +119,17 @@ export class McpApp extends Component<McpAppSignature> {
     return this.args.title ?? this.args.tool.name
   }
 
-  /** Loads the resource, starts the host, and then loads the proxy page in the frame. */
+  /**
+   * Loads the resource, starts the host, and then loads the proxy page in the frame. A change of
+   * the part runs this again, so it starts again only for another app or another proxy page.
+   */
   setup = modifier((frame: HTMLIFrameElement) => {
-    void waitForPromise(this.#start(frame))
+    const { tool, proxyUrl } = this.args
+    const app = JSON.stringify([tool.name, uiResourceUri(tool).uri, proxyUrl])
+    if (app === this.#app) return
+    this.#app = app
+    void this.#started?.teardown('closed')
+    void waitForPromise(this.#start(frame, app))
   })
 
   /** Sends the tool input and the result to the app, when they are there. */
@@ -187,9 +199,9 @@ export class McpApp extends Component<McpAppSignature> {
     })
   }
 
-  async #start(frame: HTMLIFrameElement): Promise<void> {
+  async #start(frame: HTMLIFrameElement, app: string): Promise<void> {
     const resource = await this.#loadResource()
-    if (!resource || this.isDestroying) return
+    if (!resource || this.isDestroying || app !== this.#app) return
 
     const requested = (Object.keys(PERMISSION_FEATURES) as PermissionName[]).filter(
       name => resource.permissions?.[name] !== undefined,
@@ -200,6 +212,9 @@ export class McpApp extends Component<McpAppSignature> {
       const host = this.#createHost(frame, resource, approved)
       registerDestructor(this, () => void host.teardown('closed'))
       host.start()
+      this.#started = host
+      this.#inputSent = false
+      this.#resultSent = false
       this.host = host
       // The proxy frame delegates the approved features to the app frame.
       if (approved.length > 0) {

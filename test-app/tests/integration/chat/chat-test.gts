@@ -113,6 +113,30 @@ module('Integration | chat | Chat', function (hooks) {
     await a11yAudit()
   })
 
+  test('a part keeps its element while it streams', async function (assert) {
+    const transport = scriptedTransport()
+    transport.push(start, say('First.\n\nSec'))
+    await render(
+      <template>
+        <Chat @transport={{transport}} @catalog={{catalog}} @registry={{registry}} />
+      </template>,
+    )
+    const chat = new ChatHarness()
+    const sent = chat.send('Hi')
+    await waitUntil(() => chat.messages[1]?.text === 'First. Sec')
+    const first = chat.messages[1]!.element.querySelector('p')
+
+    transport.push(say('ond.'))
+    await waitUntil(() => chat.messages[1]?.text === 'First. Second.')
+    assert.strictEqual(chat.messages[1]!.element.querySelector('p'), first)
+    transport.push({ type: 'text', messageId: 'other', delta: 'More.' }, finish)
+    transport.end()
+    await sent
+    assert.deepEqual(chat.messages[1]!.parts, ['text', 'text'])
+    assert.strictEqual(chat.messages[1]!.element.querySelector('p'), first)
+    await a11yAudit()
+  })
+
   test('it shows the error of the thread', async function (assert) {
     const transport = scriptedTransport([
       [start, say('One moment'), { type: 'error', message: 'The model is busy' }],

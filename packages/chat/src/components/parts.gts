@@ -283,7 +283,7 @@ export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContex
     as |m|
   >
     <m.Content>
-      {{#each @message.parts as |part|}}
+      {{#each @message.parts key="@index" as |part|}}
         {{#let (as part "text") as |p|}}
           {{#if p}}<TextPart
               @part={{p}}
