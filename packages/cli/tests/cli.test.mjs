@@ -437,3 +437,11 @@ test('an option that needs a value does not take the next option as its value', 
     assert.ok(!existsSync(join(cwd, 'marquetry.json')), flag)
   }
 })
+
+test('--path works with a marquetry.json that has no path', async () => {
+  const cwd = app()
+  writeFileSync(join(cwd, 'marquetry.json'), '{}')
+  assert.equal((await cli(cwd, ['add', 'badge', '--path', 'app/ui'])).code, 0)
+  assert.ok(existsSync(join(cwd, 'app/ui/components/display/badge.gts')))
+  assert.equal(JSON.parse(readFileSync(join(cwd, 'marquetry.json'), 'utf8')).path, 'app/ui')
+})

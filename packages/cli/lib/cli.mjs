@@ -260,7 +260,11 @@ export async function run(argv, io = {}) {
 
   const configFile = join(cwd, CONFIG)
   const config = existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : null
-  if (config && options.path && posix.normalize(options.path) !== posix.normalize(config.path)) {
+  if (
+    config?.path &&
+    options.path &&
+    posix.normalize(options.path) !== posix.normalize(config.path)
+  ) {
     stderr(
       `marquetry.json keeps the copies in ${config.path}. To move them, move the files and edit its "path".\n`,
     )
