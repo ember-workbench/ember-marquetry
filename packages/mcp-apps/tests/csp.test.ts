@@ -99,6 +99,27 @@ describe('buildCsp', () => {
     expect(csp.connectDomains).toEqual(['https://a.example'])
   })
 
+  it('names the key and the reason of each domain that it removes, and keeps a domain once', () => {
+    const asked: string[] = []
+    const { csp, issues } = buildCsp(
+      { frameDomains: ['https://a.example', 7 as never, 'https://b.example', 'https://a.example'] },
+      (source, key) => {
+        asked.push(`${key} ${source}`)
+        return source === 'https://a.example'
+      },
+    )
+    expect(csp.frameDomains).toEqual(['https://a.example'])
+    expect(issues).toEqual([
+      'csp.frameDomains: 7 is not a valid source',
+      'csp.frameDomains: the host does not approve https://b.example',
+    ])
+    expect(asked).toEqual([
+      'frameDomains https://a.example',
+      'frameDomains https://b.example',
+      'frameDomains https://a.example',
+    ])
+  })
+
   it('reports a value that is not a list', () => {
     expect(buildCsp({ connectDomains: 'https://a.example' as never }).issues).toHaveLength(1)
   })
