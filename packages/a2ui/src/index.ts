@@ -206,7 +206,7 @@ function pickChildren(ctx: Scope, component: Json, out: SpecElement) {
     return
   }
   if (isId(child)) out.children = [child]
-  else if (children !== undefined) {
+  if (children !== undefined) {
     ctx.issues.push(`${ctx.id}: "children" is not a list of ids or a template`)
   }
 }
@@ -214,7 +214,10 @@ function pickChildren(ctx: Scope, component: Json, out: SpecElement) {
 function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
   pickChildren(ctx, component, out)
   const { children, child } = component
-  if (children === undefined && child !== undefined && !isId(child)) {
+  if (child === undefined) return
+  if (Array.isArray(children) || isTemplate(children)) {
+    ctx.issues.push(`${ctx.id}: "child" is not applied, because "children" is there`)
+  } else if (!isId(child)) {
     ctx.issues.push(`${ctx.id}: the child ${JSON.stringify(child)} is not a component id`)
   }
 }
@@ -292,6 +295,9 @@ function convertElement(
   convertChildren(scope, component, out)
   const tabs = convertTabs(scope, component.tabs)
   if (tabs) {
+    if (out.children) {
+      ctx.issues.push(`${id}: the children are not applied, because "tabs" is there`)
+    }
     props.tabs = tabs.titles
     out.children = tabs.children
   }

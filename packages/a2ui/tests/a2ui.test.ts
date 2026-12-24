@@ -550,4 +550,25 @@ describe('a value that the converter leaves out', () => {
     expect(spec.elements.root!.on!.action).toMatchObject({ params: { name: 'go' } })
     expect(issues).toEqual(['root: the context "x" of the action is not an object'])
   })
+
+  it('reports a child next to a list or a template of children', () => {
+    const list = root({ children: ['a'], child: 'b' })
+    expect(list.spec.elements.root!.children).toEqual(['a'])
+    expect(list.issues).toEqual(['root: "child" is not applied, because "children" is there'])
+    const template = root({ children: { componentId: 'r', path: '/l' }, child: 'b' })
+    expect(template.spec.elements.root!.children).toEqual(['r'])
+    expect(template.issues).toEqual(['root: "child" is not applied, because "children" is there'])
+  })
+
+  it('reports children that are not valid, also when there is a child', () => {
+    const { spec, issues } = root({ children: 5, child: 'b' })
+    expect(spec.elements.root!.children).toEqual(['b'])
+    expect(issues).toEqual(['root: "children" is not a list of ids or a template'])
+  })
+
+  it('reports children that the panels of the tabs replace', () => {
+    const { spec, issues } = root({ children: ['a'], tabs: [{ title: 'T', child: 'p' }] })
+    expect(spec.elements.root!.children).toEqual(['p'])
+    expect(issues).toEqual(['root: the children are not applied, because "tabs" is there'])
+  })
 })
