@@ -20,15 +20,14 @@ type ResolvedRepair = {
   issues: Issue[]
 }
 
+function textCoercions(text: string): unknown[] {
+  if (text === 'true') return [true]
+  if (text === 'false') return [false]
+  return text !== '' && Number.isFinite(Number(text)) ? [Number(text)] : []
+}
+
 function coercions(value: unknown): unknown[] {
-  if (typeof value === 'string') {
-    const out: unknown[] = []
-    const text = value.trim()
-    if (text !== '' && Number.isFinite(Number(text))) out.push(Number(text))
-    if (text === 'true') out.push(true)
-    if (text === 'false') out.push(false)
-    return out
-  }
+  if (typeof value === 'string') return textCoercions(value.trim())
   if (typeof value === 'number' || typeof value === 'boolean') return [String(value)]
   return []
 }

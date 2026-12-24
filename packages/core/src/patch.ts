@@ -88,6 +88,11 @@ function removeIn(doc: unknown, segments: string[]): unknown {
   throw new PatchError(`The path segment "${key}" does not exist`)
 }
 
+function removeAt(doc: unknown, segments: string[]): unknown {
+  if (segments.length === 0) throw new PatchError('Cannot remove the whole document')
+  return removeIn(doc, segments)
+}
+
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -149,11 +154,8 @@ export function applyPatch(doc: unknown, op: PatchOp): unknown {
       return setIn(doc, pointerOf(op, 'path'), valueOf(op), true)
     case 'replace':
       return setIn(doc, pointerOf(op, 'path'), valueOf(op), false)
-    case 'remove': {
-      const segments = pointerOf(op, 'path')
-      if (segments.length === 0) throw new PatchError('Cannot remove the whole document')
-      return removeIn(doc, segments)
-    }
+    case 'remove':
+      return removeAt(doc, pointerOf(op, 'path'))
     case 'move':
     case 'copy':
       return transfer(doc, op)

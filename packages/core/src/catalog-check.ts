@@ -228,18 +228,26 @@ function repairChildren(
   return children.length !== element.children.length ? { children } : undefined
 }
 
+/** The ids of one slot that stay, or nothing when the component does not have the slot. */
+function repairSlot(ctx: ElementRepair, slot: string, ids: unknown): string[] | undefined {
+  if (!ctx.def.slots?.includes(slot)) {
+    ctx.repairs.push({ kind: 'removed-slot', elementId: ctx.id, slot })
+    return undefined
+  }
+  return Array.isArray(ids) ? ids.filter(child => keepChild(ctx, child)) : []
+}
+
+const isSameSize = (kept: string[] | undefined, ids: unknown): boolean =>
+  Array.isArray(ids) && kept?.length === ids.length
+
 function repairSlots(ctx: ElementRepair, element: SpecElement): Partial<SpecElement> | undefined {
   if (!isPlainObject(element.slots)) return undefined
   const slots: Record<string, string[]> = {}
   let changed = false
   for (const [slot, ids] of Object.entries(element.slots)) {
-    if (!ctx.def.slots?.includes(slot)) {
-      ctx.repairs.push({ kind: 'removed-slot', elementId: ctx.id, slot })
-      changed = true
-      continue
-    }
-    slots[slot] = Array.isArray(ids) ? ids.filter(child => keepChild(ctx, child)) : []
-    if (!Array.isArray(ids) || slots[slot].length !== ids.length) changed = true
+    const kept = repairSlot(ctx, slot, ids)
+    if (kept) slots[slot] = kept
+    if (!isSameSize(kept, ids)) changed = true
   }
   return changed ? { slots } : undefined
 }
@@ -259,6 +267,18 @@ function keepKnownCalls(ctx: ElementRepair, event: string, calls: ActionCall[]):
   })
 }
 
+/** The calls of one event that stay: the same value when each one stays, or nothing. */
+function repairCalls(
+  ctx: ElementRepair,
+  event: string,
+  value: ActionCall | ActionCall[],
+): ActionCall | ActionCall[] | undefined {
+  const calls = actionCalls(value)
+  const kept = keepKnownCalls(ctx, event, calls)
+  if (kept.length === calls.length) return value
+  return Array.isArray(value) && kept.length > 0 ? kept : undefined
+}
+
 function repairEvents(ctx: ElementRepair, element: SpecElement): Partial<SpecElement> | undefined {
   if (!isPlainObject(element.on)) return undefined
   const on: Record<string, ActionCall | ActionCall[]> = {}
@@ -269,14 +289,9 @@ function repairEvents(ctx: ElementRepair, element: SpecElement): Partial<SpecEle
       changed = true
       continue
     }
-    const calls = actionCalls(value)
-    const kept = keepKnownCalls(ctx, event, calls)
-    if (kept.length === calls.length) {
-      on[event] = value
-      continue
-    }
-    changed = true
-    if (kept.length > 0) on[event] = Array.isArray(value) ? kept : kept[0]!
+    const kept = repairCalls(ctx, event, value)
+    if (kept !== value) changed = true
+    if (kept !== undefined || kept === value) on[event] = kept as ActionCall | ActionCall[]
   }
   return changed ? { on } : undefined
 }

@@ -104,7 +104,7 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
     else fail(events, 'The line is not a JSON patch operation', source)
   }
 
-  /** Mixed mode: a fence line, or a blank line between a fence and its patches. */
+  /** Mixed mode: a fence line. */
   function completeFence(events: StreamEvent[], text: string) {
     if (inPatchFence) {
       inPatchFence = false
@@ -112,6 +112,16 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
     }
     releaseFence(events)
     heldFence = text
+  }
+
+  /**
+   * Mixed mode: takes a blank line between a fence and its patches. The line waits with the
+   * fence: it is text when no patch follows.
+   */
+  function holdBlank(source: string, newline: string): boolean {
+    if (source.trim() !== '' || (heldFence === null && !inPatchFence)) return false
+    if (heldFence !== null) heldFence += source + newline
+    return true
   }
 
   function completeMixed(
@@ -127,10 +137,7 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
       fail(events, 'The line is not a JSON patch operation', source)
     } else if (FENCE.test(source)) {
       completeFence(events, source + newline)
-    } else if (source.trim() === '' && (heldFence !== null || inPatchFence)) {
-      // The line waits with the fence: it is text when no patch follows.
-      if (heldFence !== null) heldFence += source + newline
-    } else {
+    } else if (!holdBlank(source, newline)) {
       releaseFence(events)
       events.push({ type: 'text', text: source + newline })
     }

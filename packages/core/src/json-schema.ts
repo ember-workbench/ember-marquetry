@@ -173,7 +173,7 @@ type Node = Record<string, unknown>
 
 const where = (path: Path) => (path.length === 0 ? 'the root' : path.join('.'))
 
-function reportUnsupported(node: Node, path: Path, issues: string[]) {
+function reportKeywords(node: Node, path: Path, issues: string[]) {
   for (const key of Object.keys(node)) {
     if (SUPPORTED.has(key) || ANNOTATIONS.has(key)) continue
     issues.push(
@@ -182,6 +182,10 @@ function reportUnsupported(node: Node, path: Path, issues: string[]) {
         : `"${key}" at ${where(path)} is not supported`,
     )
   }
+}
+
+function reportUnsupported(node: Node, path: Path, issues: string[]) {
+  reportKeywords(node, path, issues)
   if (typeof node.format === 'string' && !formatTest(node.format)) {
     issues.push(`The format "${node.format}" at ${where(path)} is not supported`)
   }
@@ -375,11 +379,12 @@ function checkObject(rules: ObjectRules): Check {
   }
 }
 
+const requiredKeys = ({ required }: Node): string[] =>
+  Array.isArray(required) ? required.filter(key => typeof key === 'string') : []
+
 function propertyChecks(node: Node, { path, depth }: Place, context: Context): Check[] {
   const properties = isObject(node.properties) ? node.properties : {}
-  const required = Array.isArray(node.required)
-    ? node.required.filter(key => typeof key === 'string')
-    : []
+  const required = requiredKeys(node)
   const children = Object.entries(properties).map(
     ([key, child]) => [key, compileNode(child, [...path, key], depth + 1, context)] as const,
   )
