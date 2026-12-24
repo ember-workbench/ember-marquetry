@@ -130,19 +130,16 @@ const RULE_LINES = [
 
 function exampleLines(components: Record<string, ComponentDefinition>): string[] {
   const names = Object.keys(components)
-  const container = names.find(name => components[name]!.children) ?? names[0] ?? 'Component'
-  const leaf = names.find(name => !components[name]!.children) ?? container
-  const example = [
-    { op: 'add', path: '/root', value: 'main' },
-    {
-      op: 'add',
-      path: '/elements/main',
-      value: { type: container, props: {}, children: ['first'] },
-    },
-    { op: 'add', path: '/elements/first', value: { type: leaf, props: {} } },
-    { op: 'add', path: '/state/count', value: 0 },
-  ]
-  return example.map(line => JSON.stringify(line))
+  const container = names.find(name => components[name]!.children)
+  const leaf = names.find(name => !components[name]!.children) ?? container ?? 'Component'
+  const add = (path: string, value: unknown) => JSON.stringify({ op: 'add', path, value })
+  const elements = container
+    ? [
+        add('/elements/main', { type: container, props: {}, children: ['first'] }),
+        add('/elements/first', { type: leaf, props: {} }),
+      ]
+    : [add('/elements/main', { type: leaf, props: {} })]
+  return [add('/root', 'main'), ...elements, add('/state/count', 0)]
 }
 
 function componentText(name: string, def: ComponentDefinition, options: CatalogOptions): string {

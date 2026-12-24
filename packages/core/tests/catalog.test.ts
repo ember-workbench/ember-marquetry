@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { defineCatalog, mergeCatalogs, type Spec } from '../src/index'
+import { compileSpec, defineCatalog, mergeCatalogs, type Spec } from '../src/index'
 
 /** The shape of `catalog.jsonSchema()` that these tests read. */
 interface SpecSchema {
@@ -542,6 +542,25 @@ describe('catalog.prompt', () => {
 
   it('adds the rules of the caller', () => {
     expect(prompt).toContain('- Use at most 20 elements.')
+  })
+
+  it('gives an example with no children when no component accepts them', () => {
+    const example = (prompt: string) =>
+      compileSpec(
+        prompt
+          .split('\n')
+          .filter(row => row.startsWith('{"op"'))
+          .join('\n'),
+      ).spec
+    const leaves = defineCatalog({
+      components: { Text: { description: 'x', props: z.object({}) } },
+    })
+    expect(example(leaves.prompt()).elements).toEqual({ main: { type: 'Text', props: {} } })
+    expect(leaves.validate(example(leaves.prompt()))).toEqual([])
+    expect(example(catalog.prompt()).elements).toEqual({
+      main: { type: 'Stack', props: {}, children: ['first'] },
+      first: { type: 'Text', props: {} },
+    })
   })
 
   it('gives an example that the catalog accepts', () => {
