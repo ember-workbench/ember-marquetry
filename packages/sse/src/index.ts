@@ -49,14 +49,12 @@ function createEventBuilder(): EventBuilder {
   let id: string | undefined
   let data: string[] = []
 
+  function build(joined: string): SseEvent {
+    return id === undefined ? { event, data: joined } : { event, data: joined, id }
+  }
+
   function finish(): SseEvent | undefined {
-    const joined = data.join('\n')
-    const result =
-      data.length === 0
-        ? undefined
-        : id === undefined
-          ? { event, data: joined }
-          : { event, data: joined, id }
+    const result = data.length === 0 ? undefined : build(data.join('\n'))
     event = 'message'
     id = undefined
     data = []
@@ -65,7 +63,8 @@ function createEventBuilder(): EventBuilder {
 
   function field(name: string, value: string): void {
     if (name === 'data') data.push(value)
-    else if (name === 'event') event = value
+    // The specification gives the name `message` to an event with an empty name.
+    else if (name === 'event') event = value || 'message'
     else if (name === 'id') id = value
   }
 
@@ -90,30 +89,53 @@ function takeLine(buffer: string): { text: string; rest: string } | undefined {
   return { text: buffer.slice(0, end), rest: buffer.slice(end + length) }
 }
 
-/** Parses Server-Sent Events from text chunks. An event with no data does not go out. */
-export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<SseEvent> {
-  const builder = createEventBuilder()
+interface LineReader {
+  /** Adds a chunk, and gives each line that is complete now. */
+  push(chunk: string): Generator<string>
+  /** Gives the text that is left, and a blank line that ends the last event. */
+  end(): Generator<string>
+}
+
+function createLineReader(): LineReader {
   let buffer = ''
   let first = true
 
-  for await (let chunk of chunks) {
-    if (first) {
-      first = false
-      if (chunk.startsWith('\uFEFF')) chunk = chunk.slice(1)
-    }
-    buffer += chunk
-    for (let next = takeLine(buffer); next; next = takeLine(buffer)) {
-      buffer = next.rest
-      const event = builder.feed(next.text)
-      if (event) yield event
-    }
+  function withoutMark(chunk: string): string {
+    if (!first || chunk === '') return chunk
+    first = false
+    return chunk.startsWith('\uFEFF') ? chunk.slice(1) : chunk
   }
-  if (buffer !== '') {
-    const event = builder.feed(buffer.replace(/\r$/, ''))
+
+  return {
+    *push(chunk) {
+      buffer += withoutMark(chunk)
+      for (let next = takeLine(buffer); next; next = takeLine(buffer)) {
+        buffer = next.rest
+        yield next.text
+      }
+    },
+    *end() {
+      if (buffer !== '') yield buffer.replace(/\r$/, '')
+      yield ''
+    },
+  }
+}
+
+function* eventsOf(builder: EventBuilder, lines: Iterable<string>): Generator<SseEvent> {
+  for (const line of lines) {
+    const event = builder.feed(line)
     if (event) yield event
   }
-  const last = builder.feed('')
-  if (last) yield last
+}
+
+/** Parses Server-Sent Events from text chunks. An event with no data does not go out. */
+export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<SseEvent> {
+  const builder = createEventBuilder()
+  const lines = createLineReader()
+  for await (const chunk of chunks) {
+    for (const event of eventsOf(builder, lines.push(chunk))) yield event
+  }
+  for (const event of eventsOf(builder, lines.end())) yield event
 }
 
 export interface StreamFromOptions extends Omit<RequestInit, 'signal'> {
@@ -134,7 +156,9 @@ export function streamFrom(
   const { fetch: fetcher = globalThis.fetch, format = 'auto', ...init } = options
 
   return async function* (signal) {
-    const response = await fetcher(input, { ...init, signal })
+    // A `Request` gives its body one time only, so each call sends a copy.
+    const target = typeof input === 'object' && 'clone' in input ? input.clone() : input
+    const response = await fetcher(target, { ...init, signal })
     await assertOk(response)
     if (!response.body) return
     if (!isSse(response, format)) {
@@ -153,7 +177,7 @@ async function assertOk(response: Response): Promise<void> {
 
 function isSse(response: Response, format: 'auto' | 'jsonl' | 'sse'): boolean {
   // The header is read in each format, as before.
-  const type = response.headers.get('content-type') ?? ''
+  const type = (response.headers.get('content-type') ?? '').toLowerCase()
   return format === 'sse' || (format === 'auto' && type.includes('text/event-stream'))
 }
 

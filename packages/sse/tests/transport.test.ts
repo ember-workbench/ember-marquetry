@@ -57,6 +57,29 @@ describe('guardRun', () => {
     ])
   })
 
+  it('makes the message of a thrown value that is not an Error', async () => {
+    async function* broken(): AsyncGenerator<AgentEvent> {
+      yield* of()
+      throw 'no network'
+    }
+    const signal = new AbortController().signal
+    expect(await collect(guardRun(broken(), signal))).toEqual([
+      { type: 'error', message: 'no network' },
+    ])
+  })
+
+  it('does not add a finish event after a finish event', async () => {
+    const signal = new AbortController().signal
+    expect(await collect(guardRun(of({ type: 'finish' }), signal))).toEqual([{ type: 'finish' }])
+  })
+
+  it('makes an aborted finish event when an aborted stream ends with no exception', async () => {
+    expect(await collect(guardRun(of({ type: 'run-start' }), AbortSignal.abort()))).toEqual([
+      { type: 'run-start' },
+      { type: 'finish', aborted: true },
+    ])
+  })
+
   it('makes an aborted finish event when the signal aborts', async () => {
     const controller = new AbortController()
     async function* aborted(): AsyncGenerator<AgentEvent> {
@@ -173,6 +196,19 @@ describe('jsonlTransport', () => {
       { type: 'run-start' },
       { type: 'error', message: 'The request failed with status 500 Server Error' },
     ])
+  })
+
+  it('uses the method of the app, and POST when the app gives none', async () => {
+    const methods: unknown[] = []
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      methods.push(init!.method)
+      return response([])
+    }
+    for (const options of [{ method: 'PUT' }, {}, { method: undefined }]) {
+      const transport = jsonlTransport('/ui', { ...options, fetch } as never)
+      await collect(transport.send(thread(), new AbortController().signal))
+    }
+    expect(methods).toEqual(['PUT', 'POST', 'POST'])
   })
 
   it('uses the body function of the app', async () => {

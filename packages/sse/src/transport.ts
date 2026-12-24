@@ -3,6 +3,7 @@ import {
   findSurface,
   type AgentEvent,
   type ChatTransport,
+  type Spec,
   type Thread,
 } from '@ember-marquetry/core'
 import { streamFrom, type StreamFromOptions } from './index'
@@ -18,7 +19,7 @@ export async function* guardRun(
   let ended = false
   try {
     for await (const event of events) {
-      if (event.type === 'finish' || event.type === 'error') ended = true
+      if (isEnd(event)) ended = true
       yield event
     }
   } catch (error) {
@@ -26,6 +27,10 @@ export async function* guardRun(
     return
   }
   if (!ended) yield signal.aborted ? abortedFinish() : { type: 'finish' }
+}
+
+function isEnd(event: AgentEvent): boolean {
+  return event.type === 'finish' || event.type === 'error'
 }
 
 function abortedFinish(): AgentEvent {
@@ -51,6 +56,11 @@ export interface JsonlTransportOptions extends Omit<StreamFromOptions, 'body' | 
   body?: (thread: Thread) => unknown
 }
 
+function defaultBody(thread: Thread, spec: Spec | undefined): { prompt: string; spec?: Spec } {
+  const prompt = lastUserText(thread)
+  return spec ? { prompt, spec } : { prompt }
+}
+
 /**
  * A transport for an endpoint that streams JSONL spec patches, such as the example servers.
  * A line that is not a patch becomes a `stream-error` data part, and the run continues.
@@ -59,21 +69,17 @@ export function jsonlTransport(
   input: string | URL,
   options: JsonlTransportOptions = {},
 ): ChatTransport {
-  const { surfaceId = 'main', mixed = false, body, headers, ...init } = options
+  const { surfaceId = 'main', mixed = false, method = 'POST', body, headers, ...init } = options
 
   async function* run(thread: Thread, signal: AbortSignal): AsyncGenerator<AgentEvent> {
     yield { type: 'run-start' }
     const spec = findSurface(thread, surfaceId)?.spec
-    const payload = body
-      ? body(thread)
-      : spec
-        ? { prompt: lastUserText(thread), spec }
-        : { prompt: lastUserText(thread) }
+    const payload = body ? body(thread) : defaultBody(thread, spec)
     const requestHeaders = new Headers(headers)
     requestHeaders.set('content-type', 'application/json')
     const source = streamFrom(input, {
       ...init,
-      method: 'POST',
+      method,
       headers: requestHeaders,
       body: JSON.stringify(payload),
       format: 'jsonl',
