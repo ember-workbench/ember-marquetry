@@ -128,7 +128,9 @@ export class McpApp extends Component<McpAppSignature> {
     const app = JSON.stringify([tool.name, uiResourceUri(tool).uri, proxyUrl])
     if (app === this.#app) return
     this.#app = app
-    void this.#started?.teardown('closed')
+    // The host reads and changes tracked state, which a modifier must not do while it runs.
+    const old = this.#started
+    if (old) queueMicrotask(() => void old.teardown('closed'))
     void waitForPromise(this.#start(frame, app))
   })
 
