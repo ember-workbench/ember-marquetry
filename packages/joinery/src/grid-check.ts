@@ -26,9 +26,10 @@ function declared(areas: unknown): Set<string> | null {
   const names = new Set<string>()
   const rows = cascade(areas as Responsive<string[][]>, [])
   for (const breakpoint of BREAKPOINTS) {
+    const value: unknown = rows[breakpoint]
     // An expression, or rows that the schema refuses: the catalog reports those.
-    if (rows[breakpoint].length > 0 && checkAreas(rows[breakpoint]) !== null) return null
-    for (const name of areaNames(rows[breakpoint])) names.add(name)
+    if (!Array.isArray(value) || (value.length > 0 && checkAreas(value) !== null)) return null
+    for (const name of areaNames(value)) names.add(name)
   }
   return names
 }
