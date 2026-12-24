@@ -57,6 +57,29 @@ describe('guardRun', () => {
     ])
   })
 
+  it('makes the message of a thrown value that is not an Error', async () => {
+    async function* broken(): AsyncGenerator<AgentEvent> {
+      yield* of()
+      throw 'no network'
+    }
+    const signal = new AbortController().signal
+    expect(await collect(guardRun(broken(), signal))).toEqual([
+      { type: 'error', message: 'no network' },
+    ])
+  })
+
+  it('does not add a finish event after a finish event', async () => {
+    const signal = new AbortController().signal
+    expect(await collect(guardRun(of({ type: 'finish' }), signal))).toEqual([{ type: 'finish' }])
+  })
+
+  it('makes an aborted finish event when an aborted stream ends with no exception', async () => {
+    expect(await collect(guardRun(of({ type: 'run-start' }), AbortSignal.abort()))).toEqual([
+      { type: 'run-start' },
+      { type: 'finish', aborted: true },
+    ])
+  })
+
   it('makes an aborted finish event when the signal aborts', async () => {
     const controller = new AbortController()
     async function* aborted(): AsyncGenerator<AgentEvent> {

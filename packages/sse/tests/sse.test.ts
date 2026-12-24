@@ -101,6 +101,38 @@ describe('parseSse', () => {
   it('ignores a byte order mark at the start', async () => {
     expect(await parse('﻿data: x\n\n')).toEqual([{ event: 'message', data: 'x' }])
   })
+
+  it('keeps a byte order mark that is not at the start', async () => {
+    expect(await parse('data: x', '\uFEFF\n\n')).toEqual([{ event: 'message', data: 'x\uFEFF' }])
+  })
+
+  it('keeps an id that is empty', async () => {
+    expect(await parse('id\ndata: a\n\n')).toEqual([{ event: 'message', data: 'a', id: '' }])
+  })
+
+  it('reads a lone carriage return as the end of a line', async () => {
+    expect(await parse('data: a\r', '\rdata: b\r')).toEqual([
+      { event: 'message', data: 'a' },
+      { event: 'message', data: 'b' },
+    ])
+  })
+
+  it('stops the source when the reader stops early', async () => {
+    let stopped = false
+    async function* source() {
+      try {
+        yield 'data: a\n\ndata: b\n\n'
+        yield 'data: c\n\n'
+      } finally {
+        stopped = true
+      }
+    }
+    for await (const event of parseSse(source())) {
+      expect(event.data).toBe('a')
+      break
+    }
+    expect(stopped).toBe(true)
+  })
 })
 
 describe('streamFrom', () => {
@@ -135,6 +167,14 @@ describe('streamFrom', () => {
       fetch: respond(new Response(body(['data: x\n\n']))),
     })
     expect(await collect(source(signal()))).toEqual(['x\n'])
+  })
+
+  it('does not read SSE when the caller sets the format jsonl', async () => {
+    const response = new Response(body(['data: x\n\n']), {
+      headers: { 'content-type': 'text/event-stream' },
+    })
+    const source = streamFrom('/api/ui', { format: 'jsonl', fetch: respond(response) })
+    expect(await collect(source(signal()))).toEqual(['data: x\n\n'])
   })
 
   it('reads the headers of the response also when the caller sets the format sse', async () => {
