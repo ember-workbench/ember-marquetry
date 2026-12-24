@@ -604,7 +604,7 @@ describe('a value that the converter leaves out', () => {
         ),
       ),
     )
-    const { props } = spec.elements.root!
+    const props = spec.elements.root!.props!
     expect(Object.getPrototypeOf(props)).toBe(Object.prototype)
     expect(Object.getPrototypeOf(props.o)).toBe(Object.prototype)
     expect(props).toEqual({ o: { c: 2 } })
