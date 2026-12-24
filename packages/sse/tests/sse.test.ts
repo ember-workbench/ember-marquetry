@@ -102,6 +102,10 @@ describe('parseSse', () => {
     expect(await parse('﻿data: x\n\n')).toEqual([{ event: 'message', data: 'x' }])
   })
 
+  it('ignores a byte order mark that comes after an empty chunk', async () => {
+    expect(await parse('', '\uFEFFdata: x\n\n')).toEqual([{ event: 'message', data: 'x' }])
+  })
+
   it('keeps a byte order mark that is not at the start', async () => {
     expect(await parse('data: x', '\uFEFF\n\n')).toEqual([{ event: 'message', data: 'x\uFEFF' }])
   })

@@ -97,7 +97,7 @@ export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<S
   let first = true
 
   for await (let chunk of chunks) {
-    if (first) {
+    if (first && chunk !== '') {
       first = false
       if (chunk.startsWith('\uFEFF')) chunk = chunk.slice(1)
     }
