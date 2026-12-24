@@ -65,7 +65,8 @@ function createEventBuilder(): EventBuilder {
 
   function field(name: string, value: string): void {
     if (name === 'data') data.push(value)
-    else if (name === 'event') event = value
+    // The specification gives the name `message` to an event with an empty name.
+    else if (name === 'event') event = value || 'message'
     else if (name === 'id') id = value
   }
 

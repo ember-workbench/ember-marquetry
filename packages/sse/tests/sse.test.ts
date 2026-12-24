@@ -110,6 +110,13 @@ describe('parseSse', () => {
     expect(await parse('data: x', '\uFEFF\n\n')).toEqual([{ event: 'message', data: 'x\uFEFF' }])
   })
 
+  it('gives the event name message for an event field with no value', async () => {
+    expect(await parse('event:\ndata: a\n\nevent\ndata: b\n\n')).toEqual([
+      { event: 'message', data: 'a' },
+      { event: 'message', data: 'b' },
+    ])
+  })
+
   it('keeps an id that is empty', async () => {
     expect(await parse('id\ndata: a\n\n')).toEqual([{ event: 'message', data: 'a', id: '' }])
   })
