@@ -49,22 +49,31 @@ function fragment(rules: FieldRules): Record<string, unknown> {
   return out
 }
 
+/** The schema of a property. A name that each object inherits, such as `toString`, has none. */
+function propertyOf(node: Node, key: string): Node | undefined {
+  const { properties } = node
+  return properties && Object.hasOwn(properties, key) ? properties[key] : undefined
+}
+
+/** Sets the schema of a property. A plain write of `__proto__` sets the prototype instead. */
+function setProperty(node: Node, key: string, value: Node): Node {
+  const descriptor = { value, writable: true, enumerable: true, configurable: true }
+  Object.defineProperty((node.properties ??= {}), key, descriptor)
+  return value
+}
+
 /** Finds the object of the parent of a dot path, and makes the objects on the way. */
 function parentOf(root: Node, keys: readonly string[]): Node {
   let parent = root
   for (const key of keys) {
-    parent.properties ??= {}
-    parent = parent.properties[key] ??= { type: 'object' }
+    parent = propertyOf(parent, key) ?? setProperty(parent, key, { type: 'object' })
   }
-  parent.properties ??= {}
   return parent
 }
 
 /**
  * Makes one JSON Schema for the model from the rules of its fields. A dot path makes nested
  * objects, and `required` goes on the parent object. `step` goes to the control only.
- *
- * The catalog accepts only dot paths of names, so a path never names `__proto__`.
  */
 export function rulesSchema(fields: readonly RuledField[]): JsonSchema {
   const root: Node = { type: 'object' }
@@ -72,7 +81,7 @@ export function rulesSchema(fields: readonly RuledField[]): JsonSchema {
     const keys = path.split('.')
     const last = keys.pop()!
     const parent = parentOf(root, keys)
-    parent.properties![last] = { ...parent.properties![last], ...fragment(rules) }
+    setProperty(parent, last, { ...propertyOf(parent, last), ...fragment(rules) })
     if (rules.required && !parent.required?.includes(last)) {
       parent.required = [...(parent.required ?? []), last]
     }
