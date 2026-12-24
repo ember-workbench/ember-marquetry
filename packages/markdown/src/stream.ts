@@ -48,11 +48,9 @@ export function createMarkdownStream(options: MarkdownOptions = {}): MarkdownStr
     const { blocks, starts } = parseLines(splitLines(pending.slice(0, complete)), options)
     if (blocks.length < 2) return
     // A block that did not change keeps the identity that the last snapshot gave it.
-    committed.push(
-      ...blocks
-        .slice(0, -1)
-        .map((block, index) => (equal(block, last[index]) ? last[index]! : block)),
-    )
+    for (const [index, block] of blocks.slice(0, -1).entries()) {
+      committed.push(equal(block, last[index]) ? last[index]! : block)
+    }
     // The offset of the first line of the last block, in the raw text.
     let offset = 0
     for (let line = 0; line < starts.at(-1)!; line++) offset += raw[line]!.length + 1

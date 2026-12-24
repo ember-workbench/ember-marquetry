@@ -103,6 +103,11 @@ describe('createMarkdownStream', () => {
     expect(stream.push('===\n').blocks).toMatchObject([{ type: 'heading', level: 1 }])
   })
 
+  it('takes a chunk with very many blocks', () => {
+    const stream = createMarkdownStream()
+    expect(stream.push('a\n\n'.repeat(200_000)).blocks).toHaveLength(200_000)
+  })
+
   it('reports done after end(), and ignores later chunks', () => {
     const stream = createMarkdownStream()
     stream.push('a')
@@ -145,6 +150,11 @@ describe('createMarkdownStream with random documents', () => {
     '    four spaces',
     '* * *',
     '+ plus',
+    '- # head',
+    '> ```',
+    '  ```',
+    '- - -',
+    '> > deep',
   ]
 
   /** A small seeded random number generator, so a failure repeats. */
