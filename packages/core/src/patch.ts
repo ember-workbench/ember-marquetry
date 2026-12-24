@@ -113,6 +113,12 @@ function pointerOf(op: PatchOp, field: 'path' | 'from'): string[] {
   }
 }
 
+/** The value of an operation. A model can leave it out, and then the operation is not valid. */
+function valueOf(op: Extract<PatchOp, { value: unknown }>): unknown {
+  if (!Object.hasOwn(op, 'value')) throw new PatchError('The operation has no "value"')
+  return op.value
+}
+
 function transfer(doc: unknown, op: Extract<PatchOp, { from: string }>): unknown {
   const from = pointerOf(op, 'from')
   const path = pointerOf(op, 'path')
@@ -124,7 +130,7 @@ function transfer(doc: unknown, op: Extract<PatchOp, { from: string }>): unknown
 
 function testValue(doc: unknown, op: Extract<PatchOp, { value: unknown }>): unknown {
   pointerOf(op, 'path')
-  if (!deepEqual(getAt(doc, op.path), op.value)) {
+  if (!deepEqual(getAt(doc, op.path), valueOf(op))) {
     throw new PatchError(`The test of "${op.path}" failed`)
   }
   return doc
@@ -140,9 +146,9 @@ function testValue(doc: unknown, op: Extract<PatchOp, { value: unknown }>): unkn
 export function applyPatch(doc: unknown, op: PatchOp): unknown {
   switch (op.op) {
     case 'add':
-      return setIn(doc, pointerOf(op, 'path'), op.value, true)
+      return setIn(doc, pointerOf(op, 'path'), valueOf(op), true)
     case 'replace':
-      return setIn(doc, pointerOf(op, 'path'), op.value, false)
+      return setIn(doc, pointerOf(op, 'path'), valueOf(op), false)
     case 'remove': {
       const segments = pointerOf(op, 'path')
       if (segments.length === 0) throw new PatchError('Cannot remove the whole document')
