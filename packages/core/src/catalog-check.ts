@@ -10,6 +10,12 @@ interface VisitContext {
   ancestors: ReadonlySet<string>
 }
 
+/** The element with an id. A name that each object inherits, such as `__proto__`, has none. */
+function elementOf(spec: Spec, id: string): SpecElement | undefined {
+  const element: unknown = Object.hasOwn(spec.elements, id) ? spec.elements[id] : undefined
+  return isPlainObject(element) ? (element as unknown as SpecElement) : undefined
+}
+
 /** The scope for the children of an element, and whether their props are skipped. */
 function childContext(
   spec: Spec,
@@ -44,15 +50,15 @@ function walk(
 ) {
   const seen = new Set<string>()
   const step = (id: string, context: VisitContext) => {
-    const element = spec.elements[id]
-    if (!isPlainObject(element) || seen.has(id)) return
+    const element = elementOf(spec, id)
+    if (!element || seen.has(id)) return
     seen.add(id)
-    visit(id, element as SpecElement, context)
+    visit(id, element, context)
     if (!lookup.component(element.type)) return
 
-    const child = childContext(spec, element as SpecElement, context)
+    const child = childContext(spec, element, context)
     const ancestors = new Set(context.ancestors).add(id)
-    for (const ref of childRefs(element as SpecElement)) {
+    for (const ref of childRefs(element)) {
       if (!ancestors.has(ref.id)) step(ref.id, { ...child, ancestors })
     }
   }
@@ -106,7 +112,7 @@ function refIssues({ check, id, element, context }: Subject): Issue[] {
         path: ref.path,
         message: `"${ref.id}" contains this element`,
       })
-    } else if (!isPlainObject(check.spec.elements[ref.id]) && !check.partial) {
+    } else if (!elementOf(check.spec, ref.id) && !check.partial) {
       issues.push({
         code: 'missing-child',
         elementId: id,
@@ -176,7 +182,7 @@ export function validateSpec(
   spec: Spec,
   { partial = false }: ValidateOptions = {},
 ): Issue[] {
-  if (spec.root === null || !isPlainObject(spec.elements[spec.root])) {
+  if (spec.root === null || !elementOf(spec, spec.root)) {
     if (partial) return []
     return [{ code: 'no-root', path: ['root'], message: 'The spec has no root element' }]
   }
@@ -200,7 +206,7 @@ interface ElementRepair {
 
 function keepChild(ctx: ElementRepair, child: string): boolean {
   const cyclic = child === ctx.id || ctx.context.ancestors.has(child)
-  const missing = !isPlainObject(ctx.spec.elements[child]) && !ctx.partial
+  const missing = !elementOf(ctx.spec, child) && !ctx.partial
   if (cyclic || missing) {
     ctx.repairs.push({ kind: 'removed-child', elementId: ctx.id, child })
   }

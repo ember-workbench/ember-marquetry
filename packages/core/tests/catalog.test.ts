@@ -142,6 +142,15 @@ describe('catalog.validate', () => {
     ])
   })
 
+  it('reports a child with the name of an inherited property', () => {
+    for (const id of ['__proto__', 'constructor']) {
+      const bad = spec({ root: { type: 'Stack', children: [id] } })
+      expect(catalog.validate(bad)).toMatchObject([{ code: 'missing-child', elementId: 'root' }])
+      expect(catalog.repair(bad).spec.elements.root!.children).toEqual([])
+      expect(catalog.validate(spec({}, id))).toMatchObject([{ code: 'no-root' }])
+    }
+  })
+
   it('does not report a child that does not exist while the stream is open', () => {
     const issues = catalog.validate(spec({ root: { type: 'Stack', children: ['gone'] } }), {
       partial: true,
