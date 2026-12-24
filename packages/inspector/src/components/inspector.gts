@@ -45,6 +45,10 @@ interface NodeSignature {
   Args: { node: InspectorNode; depth: number; t: Translate }
 }
 
+/** The slot that has an element. It shows nothing for a child. */
+const SlotName: TOC<{ Args: { slot: string | undefined; t: Translate } }> =
+  <template>{{#if @slot}}<span>{{@t messages.inSlot}} <code>{{@slot}}</code></span>{{/if}}</template>
+
 /**
  * One element of the tree, and its children in a list below it. "missing" and "cycle" use the
  * outline badge: the destructive badge of Joinery is under 4.5:1 in dark mode
@@ -58,7 +62,7 @@ const TreeNode: TOC<NodeSignature> = <template>
       {{else}}
         <Badge @variant="secondary" data-test-mq-inspector-type>{{@node.type}}</Badge>
       {{/if}}
-      {{#if @node.slot}}<span>{{@t messages.inSlot}} <code>{{@node.slot}}</code></span>{{/if}}
+      <SlotName @slot={{@node.slot}} @t={{@t}} />
       {{#if @node.cycle}}<Badge @variant="outline">{{@t messages.cycle}}</Badge>{{/if}}
       {{#if @node.children.length}}
         <ul>
@@ -69,6 +73,9 @@ const TreeNode: TOC<NodeSignature> = <template>
       {{/if}}
     </li>
 </template>
+
+const Roots: TOC<{ Args: { nodes: InspectorNode[]; t: Translate } }> =
+  <template>{{#each @nodes as |node|}}<TreeNode @node={{node}} @depth={{0}} @t={{@t}} />{{/each}}</template>
 
 const Empty: TOC<{ Blocks: { default: [] } }> = <template>
   <p style="margin: 0.5rem 0;">{{yield}}</p>
@@ -129,7 +136,7 @@ export class Inspector extends Component<InspectorSignature> {
           <ScrollArea style="height: 24rem;">
             {{#if this.tree.length}}
               <ul data-test-mq-inspector-tree>
-                {{#each this.tree as |node|}}<TreeNode @node={{node}} @depth={{0}} @t={{this.t}} />{{/each}}
+                <Roots @nodes={{this.tree}} @t={{this.t}} />
               </ul>
             {{else}}
               <Empty>{{this.t messages.noRoot}}</Empty>

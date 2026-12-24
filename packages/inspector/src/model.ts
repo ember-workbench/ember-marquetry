@@ -56,6 +56,19 @@ export interface Problem {
   message: string
 }
 
+type PartRepair = Extract<Repair, { kind: 'removed-slot' | 'removed-event' | 'removed-action' }>
+
+function partMessage(repair: PartRepair): string {
+  switch (repair.kind) {
+    case 'removed-slot':
+      return `Removed the slot "${repair.slot}"`
+    case 'removed-event':
+      return `Removed the event "${repair.event}"`
+    case 'removed-action':
+      return `Removed the action "${repair.action}" of the event "${repair.event}"`
+  }
+}
+
 function repairMessage(repair: Repair): string {
   switch (repair.kind) {
     case 'removed-prop':
@@ -64,12 +77,8 @@ function repairMessage(repair: Repair): string {
       return `Changed the prop "${repair.prop}" from ${JSON.stringify(repair.from)} to ${JSON.stringify(repair.to)}`
     case 'removed-child':
       return `Removed the child "${repair.child}"`
-    case 'removed-slot':
-      return `Removed the slot "${repair.slot}"`
-    case 'removed-event':
-      return `Removed the event "${repair.event}"`
-    case 'removed-action':
-      return `Removed the action "${repair.action}" of the event "${repair.event}"`
+    default:
+      return partMessage(repair)
   }
 }
 
@@ -81,30 +90,40 @@ export interface ProblemSources {
   errors?: readonly MarquetryError[] | undefined
 }
 
+const streamProblem = (error: StreamError): Problem => ({
+  source: 'Stream',
+  where: `line ${error.line}`,
+  message: error.message,
+})
+
+const renderProblem = (error: MarquetryError): Problem => ({
+  source: 'Render',
+  where: error.elementId ?? error.action ?? '',
+  message: `${error.code}: ${error.message}`,
+})
+
+/** The validation issues, then the repairs. Nothing with no catalog. */
+function* catalogProblems(
+  catalog: InspectorCatalog | undefined,
+  spec: Spec,
+  partial: boolean,
+): Generator<Problem> {
+  if (!catalog) return
+  for (const issue of catalog.validate(spec, { partial })) {
+    yield { source: 'Validation', where: issue.elementId ?? 'spec', message: issue.message }
+  }
+  for (const repair of catalog.repair(spec, { partial }).repairs) {
+    yield { source: 'Repair', where: repair.elementId, message: repairMessage(repair) }
+  }
+}
+
 /** Each problem, in this order: the stream, the validation, the repairs, then `@onError`. */
 export function problems(sources: ProblemSources): Problem[] {
   const { spec, catalog } = sources
   const partial = sources.streaming ?? false
-  const out: Problem[] = (sources.streamErrors ?? []).map(error => ({
-    source: 'Stream',
-    where: `line ${error.line}`,
-    message: error.message,
-  }))
-  if (catalog) {
-    for (const issue of catalog.validate(spec, { partial })) {
-      out.push({ source: 'Validation', where: issue.elementId ?? 'spec', message: issue.message })
-    }
-    for (const repair of catalog.repair(spec, { partial }).repairs) {
-      out.push({ source: 'Repair', where: repair.elementId, message: repairMessage(repair) })
-    }
-  }
-  for (const error of sources.errors ?? []) {
-    out.push({
-      source: 'Render',
-      where: error.elementId ?? error.action ?? '',
-      message: `${error.code}: ${error.message}`,
-    })
-  }
+  const out = (sources.streamErrors ?? []).map(error => streamProblem(error))
+  for (const problem of catalogProblems(catalog, spec, partial)) out.push(problem)
+  for (const error of sources.errors ?? []) out.push(renderProblem(error))
   return out
 }
 
