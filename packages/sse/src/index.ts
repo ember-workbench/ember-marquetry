@@ -135,7 +135,9 @@ export function streamFrom(
   const { fetch: fetcher = globalThis.fetch, format = 'auto', ...init } = options
 
   return async function* (signal) {
-    const response = await fetcher(input, { ...init, signal })
+    // A `Request` gives its body one time only, so each call sends a copy.
+    const target = typeof input === 'object' && 'clone' in input ? input.clone() : input
+    const response = await fetcher(target, { ...init, signal })
     await assertOk(response)
     if (!response.body) return
     if (!isSse(response, format)) {

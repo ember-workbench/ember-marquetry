@@ -262,4 +262,17 @@ describe('streamFrom', () => {
     await collect(source(signal()))
     expect(calls).toBe(2)
   })
+
+  it('sends the body of a Request again in each call of the source', async () => {
+    const bodies: string[] = []
+    const source = streamFrom(new Request('https://x.test/ui', { method: 'POST', body: 'hi' }), {
+      fetch: async (input, init) => {
+        bodies.push(await new Request(input, init).text())
+        return new Response(body([]))
+      },
+    })
+    await collect(source(signal()))
+    await collect(source(signal()))
+    expect(bodies).toEqual(['hi', 'hi'])
+  })
 })
