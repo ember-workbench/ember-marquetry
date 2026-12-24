@@ -64,14 +64,22 @@ function collectDomains(
     return
   }
   for (const source of list) {
-    if (typeof source !== 'string' || !isCspSource(source)) {
-      issues.push(`csp.${key}: ${JSON.stringify(source)} is not a valid source`)
-    } else if (!approve(source, key)) {
-      issues.push(`csp.${key}: the host does not approve ${source}`)
-    } else if (!csp[key].includes(source)) {
-      csp[key].push(source)
-    }
+    const refusal = refusalOf(source, key, approve)
+    if (refusal !== undefined) issues.push(`csp.${key}: ${refusal}`)
+    else if (!csp[key].includes(source)) csp[key].push(source)
   }
+}
+
+/** Why the policy cannot have a domain, or `undefined` when it can. */
+function refusalOf(
+  source: unknown,
+  key: (typeof KEYS)[number],
+  approve: DomainSink['approve'],
+): string | undefined {
+  if (typeof source !== 'string' || !isCspSource(source)) {
+    return `${JSON.stringify(source)} is not a valid source`
+  }
+  return approve(source, key) ? undefined : `the host does not approve ${source}`
 }
 
 const joinSources = (base: string, extra: string[]) => [base, ...extra].filter(Boolean).join(' ')
