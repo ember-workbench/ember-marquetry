@@ -114,6 +114,7 @@ export class McpAppsError extends Error {
 const DENIED = -32000
 const INVALID_PARAMS = -32602
 const NOT_FOUND = -32601
+const FAILED = 'The host could not complete the request'
 
 class RpcError extends Error {
   constructor(
@@ -382,11 +383,16 @@ export function createAppHost(options: AppHostOptions): AppHost {
     } catch (error) {
       // The message of a handler error stays in the host: it can hold private detail.
       const code = error instanceof RpcError ? error.code : DENIED
-      const message =
-        error instanceof RpcError ? error.message : 'The host could not complete the request'
+      const message = error instanceof RpcError ? error.message : FAILED
       reply = { jsonrpc: '2.0', id, error: { code, message } }
     }
-    if (state() !== 'closed') post(reply)
+    if (state() === 'closed') return
+    try {
+      post(reply)
+    } catch {
+      // The frame cannot copy the result, for example a function in it. The app still gets a reply.
+      post({ jsonrpc: '2.0', id, error: { code: DENIED, message: FAILED } })
+    }
   }
 
   function onMessage(event: MessageEvent) {

@@ -328,6 +328,22 @@ describe('createAppHost', () => {
       expect(JSON.stringify(response(2))).not.toContain('secret')
     })
 
+    it('gives an error response when the frame cannot copy the result of a handler', async () => {
+      await initialize({
+        onCallTool: async () => ({ content: [() => 'a function'] }),
+        serverTools: [{ name: 't' }],
+      })
+      const post = frame.postMessage.bind(frame)
+      frame.postMessage = (data, targetOrigin) => post(structuredClone(data), targetOrigin)
+      request(2, 'tools/call', { name: 't', arguments: {} })
+      await flush()
+      expect(response(2)).toEqual({
+        jsonrpc: '2.0',
+        id: 2,
+        error: { code: -32000, message: 'The host could not complete the request' },
+      })
+    })
+
     it('ui/request-display-mode changes only to a mode that the host and the app both have', async () => {
       const onDisplayMode = vi.fn((mode: DisplayMode) => mode)
       const app = await initialize(
