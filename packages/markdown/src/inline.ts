@@ -307,6 +307,10 @@ function lineEnd({ source, out }: Scan, index: number): number | undefined {
   return index + 1
 }
 
+/** True for the text of a code span with a space at each end that is not part of the code. */
+const hasPadding = (text: string) =>
+  text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== ''
+
 function codeSpan({ source, tables, out }: Scan, index: number): number | undefined {
   if (source[index] !== '`') return undefined
   const span = tables.codeSpanEnd(index)
@@ -315,11 +319,8 @@ function codeSpan({ source, tables, out }: Scan, index: number): number | undefi
     pushText(out, '`'.repeat(run))
     return index + run
   }
-  let text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
-  if (text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '') {
-    text = text.slice(1, -1)
-  }
-  out.push({ type: 'code', text })
+  const text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
+  out.push({ type: 'code', text: hasPadding(text) ? text.slice(1, -1) : text })
   return span.end + span.length
 }
 

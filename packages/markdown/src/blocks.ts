@@ -348,6 +348,12 @@ function tableBlock(ctx: Context, index: number): Found | undefined {
   return { block: { type: 'table', align, head: head.map(cell => inline(cell)), rows }, next }
 }
 
+function setextLevel(line: string): 1 | 2 | undefined {
+  const match = SETEXT.exec(line)
+  if (!match) return undefined
+  return match[1]![0] === '=' ? 1 : 2
+}
+
 /** A paragraph, or a setext heading when a line of "=" or "-" follows it. */
 function paragraphBlock(ctx: Context, index: number): Found {
   const { lines } = ctx
@@ -356,9 +362,8 @@ function paragraphBlock(ctx: Context, index: number): Found {
   let level: 1 | 2 | undefined
   while (next < lines.length) {
     const current = lines[next]!
-    const setext = SETEXT.exec(current)
-    if (setext) {
-      level = setext[1]![0] === '=' ? 1 : 2
+    level = setextLevel(current)
+    if (level) {
       next++
       break
     }
@@ -395,16 +400,18 @@ function readBlock(ctx: Context, index: number): Found {
   return tableBlock(ctx, index) ?? paragraphBlock(ctx, index)
 }
 
+/** The lines as one paragraph, for a quote or a list that is too deep. */
+function parseFlat(lines: string[], options: MarkdownOptions): Parsed {
+  const text = paragraphText(lines.filter(line => !isBlank(line)))
+  if (text === '') return { blocks: [], starts: [] }
+  return { blocks: [{ type: 'paragraph', children: parseInline(text, options) }], starts: [0] }
+}
+
 /** Parses lines to blocks. */
 export function parseLines(lines: string[], options: MarkdownOptions = {}, depth = 0): Parsed {
+  if (depth > MAX_DEPTH) return parseFlat(lines, options)
   const blocks: Block[] = []
   const starts: number[] = []
-  if (depth > MAX_DEPTH) {
-    const text = paragraphText(lines.filter(line => !isBlank(line)))
-    return text === ''
-      ? { blocks, starts }
-      : { blocks: [{ type: 'paragraph', children: parseInline(text, options) }], starts: [0] }
-  }
   const ctx: Context = { lines, options, depth }
   let index = 0
   while (index < lines.length) {
