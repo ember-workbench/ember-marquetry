@@ -1,3 +1,4 @@
+import type { ComponentDefinition } from '@ember-marquetry/core'
 import { z } from 'zod'
 import type { Definitions } from '../../types.ts'
 
@@ -99,6 +100,20 @@ const radial = {
   tooltip,
 }
 
+function radarDefinition() {
+  return {
+    description: 'A radar chart: a shape for each series around the categories.',
+    props: z.strictObject({
+      title,
+      data: rows,
+      angleKey: dataKey.describe('The key of the row value that names each spoke.'),
+      series,
+      legend,
+      tooltip,
+    }),
+  } satisfies ComponentDefinition
+}
+
 /** The chart add-on: `@ember-marquetry/joinery/chart`. */
 export function chartDefinitions() {
   return {
@@ -110,17 +125,7 @@ export function chartDefinitions() {
     LineChart: cartesian('A line chart: a line for each series over a category axis.', {
       curve,
     }),
-    RadarChart: {
-      description: 'A radar chart: a shape for each series around the categories.',
-      props: z.strictObject({
-        title,
-        data: rows,
-        angleKey: dataKey.describe('The key of the row value that names each spoke.'),
-        series,
-        legend,
-        tooltip,
-      }),
-    },
+    RadarChart: radarDefinition(),
     PieChart: {
       description: 'A pie chart: a sector for each row, in the colour of its category.',
       props: z.strictObject({

@@ -1,5 +1,5 @@
 import { A2UI_EVENT, A2UI_OPEN_URL } from '@ember-marquetry/a2ui'
-import type { ActionDefinition } from '@ember-marquetry/core'
+import type { ActionDefinition, ComponentDefinition } from '@ember-marquetry/core'
 import { z } from 'zod'
 import type { CatalogContext } from '../../options.ts'
 import type { Definitions } from '../../types.ts'
@@ -73,185 +73,233 @@ const align = z
 
 const iconNames = Object.keys(A2UI_ICONS) as [A2uiIconName, ...A2uiIconName[]]
 
-function a2uiPart1(context: CatalogContext) {
+function textDefinition() {
   return {
-    Text: {
-      description: 'Text. The h1 to h5 variants are headings.',
-      props: z.strictObject({
-        text: z.string(),
-        variant: z.enum(['h1', 'h2', 'h3', 'h4', 'h5', 'caption', 'body']).optional(),
-        weight,
-      }),
-    },
-    Image: {
-      description: 'An image from a URL.',
-      props: z.strictObject({
-        url: context.mediaUrl,
-        description: z.string().optional().describe('The text alternative of the image.'),
-        fit: z.enum(['contain', 'cover', 'fill', 'none', 'scaleDown']).optional(),
-        variant: z
-          .enum(['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header'])
-          .optional(),
-        accessibility: named,
-        weight,
-      }),
-    },
-    Icon: {
-      description: 'An icon from the list of names.',
-      props: z.strictObject({ name: z.enum(iconNames), accessibility: named, weight }),
-    },
-    Video: {
-      description: 'A video player.',
-      props: z.strictObject({ url: context.mediaUrl, accessibility: named, weight }),
-    },
-    AudioPlayer: {
-      description: 'An audio player.',
-      props: z.strictObject({
-        url: context.mediaUrl,
-        description: z.string().optional().describe('A title or a summary of the audio.'),
-        accessibility: named,
-        weight,
-      }),
-    },
-  } satisfies Definitions
+    description: 'Text. The h1 to h5 variants are headings.',
+    props: z.strictObject({
+      text: z.string(),
+      variant: z.enum(['h1', 'h2', 'h3', 'h4', 'h5', 'caption', 'body']).optional(),
+      weight,
+    }),
+  } satisfies ComponentDefinition
 }
 
-function a2uiPart2() {
+function imageDefinition(context: CatalogContext) {
   return {
-    Row: {
-      description: 'Puts its children in a row.',
-      props: z.strictObject({ justify, align, accessibility: named, weight }),
-      children: true,
-    },
-    Column: {
-      description: 'Puts its children in a column.',
-      props: z.strictObject({ justify, align, accessibility: named, weight }),
-      children: true,
-    },
-    List: {
-      description: 'A list of children that scrolls.',
-      props: z.strictObject({
-        direction: z.enum(['vertical', 'horizontal']).optional(),
-        align,
-        accessibility: named,
-        weight,
-      }),
-      children: true,
-    },
-    Card: {
-      description: 'A card around its child.',
-      props: z.strictObject({ accessibility: named, weight }),
-      children: true,
-    },
-    Tabs: {
-      description: 'Tabs. Each child is the panel of the tab with the same position.',
-      props: z.strictObject({
-        tabs: z.array(z.strictObject({ title: z.string() })).min(1),
-        accessibility: named,
-        weight,
-      }),
-      children: true,
-    },
-    Modal: {
-      description: 'A dialog. The trigger slot opens it. The content slot is in the dialog.',
-      props: z.strictObject({ accessibility: named, weight }),
-      slots: ['trigger', 'content'],
-    },
-  } satisfies Definitions
+    description: 'An image from a URL.',
+    props: z.strictObject({
+      url: context.mediaUrl,
+      description: z.string().optional().describe('The text alternative of the image.'),
+      fit: z.enum(['contain', 'cover', 'fill', 'none', 'scaleDown']).optional(),
+      variant: z
+        .enum(['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header'])
+        .optional(),
+      accessibility: named,
+      weight,
+    }),
+  } satisfies ComponentDefinition
 }
 
-function a2uiPart3() {
+function iconDefinition() {
   return {
-    Divider: {
-      description: 'A line between parts of the content.',
-      props: z.strictObject({ axis: z.enum(['horizontal', 'vertical']).optional(), weight }),
-    },
-    Button: {
-      description: 'A button around its child. Its `action` event starts the action.',
-      props: z.strictObject({
-        variant: z.enum(['default', 'primary', 'borderless']).optional(),
-        accessibility: named,
-        weight,
-      }),
-      children: true,
-      events: ['action'],
-    },
-    TextField: {
-      description: 'A text field. The longText variant has many lines.',
-      props: z.strictObject({
-        label: z.string(),
-        value: z.string().optional(),
-        variant: z.enum(['longText', 'number', 'shortText', 'obscured']).optional(),
-        accessibility: control,
-        weight,
-      }),
-    },
-    CheckBox: {
-      description: 'A checkbox with a label.',
-      props: z.strictObject({
-        label: z.string(),
-        value: z.boolean().optional(),
-        accessibility: control,
-        weight,
-      }),
-    },
-  } satisfies Definitions
+    description: 'An icon from the list of names.',
+    props: z.strictObject({ name: z.enum(iconNames), accessibility: named, weight }),
+  } satisfies ComponentDefinition
 }
 
-function a2uiPart4() {
+function videoDefinition(context: CatalogContext) {
   return {
-    ChoicePicker: {
-      description: 'A list of options. The user selects one, or more with multipleSelection.',
-      props: z.strictObject({
+    description: 'A video player.',
+    props: z.strictObject({ url: context.mediaUrl, accessibility: named, weight }),
+  } satisfies ComponentDefinition
+}
+
+function audioPlayerDefinition(context: CatalogContext) {
+  return {
+    description: 'An audio player.',
+    props: z.strictObject({
+      url: context.mediaUrl,
+      description: z.string().optional().describe('A title or a summary of the audio.'),
+      accessibility: named,
+      weight,
+    }),
+  } satisfies ComponentDefinition
+}
+
+function rowDefinition() {
+  return {
+    description: 'Puts its children in a row.',
+    props: z.strictObject({ justify, align, accessibility: named, weight }),
+    children: true,
+  } satisfies ComponentDefinition
+}
+
+function columnDefinition() {
+  return {
+    description: 'Puts its children in a column.',
+    props: z.strictObject({ justify, align, accessibility: named, weight }),
+    children: true,
+  } satisfies ComponentDefinition
+}
+
+function listDefinition() {
+  return {
+    description: 'A list of children that scrolls.',
+    props: z.strictObject({
+      direction: z.enum(['vertical', 'horizontal']).optional(),
+      align,
+      accessibility: named,
+      weight,
+    }),
+    children: true,
+  } satisfies ComponentDefinition
+}
+
+function cardDefinition() {
+  return {
+    description: 'A card around its child.',
+    props: z.strictObject({ accessibility: named, weight }),
+    children: true,
+  } satisfies ComponentDefinition
+}
+
+function tabsDefinition() {
+  return {
+    description: 'Tabs. Each child is the panel of the tab with the same position.',
+    props: z.strictObject({
+      tabs: z.array(z.strictObject({ title: z.string() })).min(1),
+      accessibility: named,
+      weight,
+    }),
+    children: true,
+  } satisfies ComponentDefinition
+}
+
+function modalDefinition() {
+  return {
+    description: 'A dialog. The trigger slot opens it. The content slot is in the dialog.',
+    props: z.strictObject({ accessibility: named, weight }),
+    slots: ['trigger', 'content'],
+  } satisfies ComponentDefinition
+}
+
+function dividerDefinition() {
+  return {
+    description: 'A line between parts of the content.',
+    props: z.strictObject({ axis: z.enum(['horizontal', 'vertical']).optional(), weight }),
+  } satisfies ComponentDefinition
+}
+
+function buttonDefinition() {
+  return {
+    description: 'A button around its child. Its `action` event starts the action.',
+    props: z.strictObject({
+      variant: z.enum(['default', 'primary', 'borderless']).optional(),
+      accessibility: named,
+      weight,
+    }),
+    children: true,
+    events: ['action'],
+  } satisfies ComponentDefinition
+}
+
+function textFieldDefinition() {
+  return {
+    description: 'A text field. The longText variant has many lines.',
+    props: z.strictObject({
+      label: z.string(),
+      value: z.string().optional(),
+      variant: z.enum(['longText', 'number', 'shortText', 'obscured']).optional(),
+      accessibility: control,
+      weight,
+    }),
+  } satisfies ComponentDefinition
+}
+
+function checkBoxDefinition() {
+  return {
+    description: 'A checkbox with a label.',
+    props: z.strictObject({
+      label: z.string(),
+      value: z.boolean().optional(),
+      accessibility: control,
+      weight,
+    }),
+  } satisfies ComponentDefinition
+}
+
+function choicePickerDefinition() {
+  return {
+    description: 'A list of options. The user selects one, or more with multipleSelection.',
+    props: z.strictObject({
+      label: z.string().optional(),
+      variant: z.enum(['multipleSelection', 'mutuallyExclusive']).optional(),
+      options: z.array(z.strictObject({ label: z.string(), value: z.string() })),
+      value: z.array(z.string()).optional().describe('The selected values.'),
+      displayStyle: z.enum(['checkbox', 'chips']).optional(),
+      filterable: z.literal(false).optional().describe('A filter is not supported.'),
+      accessibility: control,
+      weight,
+    }),
+  } satisfies ComponentDefinition
+}
+
+function sliderDefinition() {
+  return {
+    description: 'A slider that selects a number.',
+    props: z
+      .strictObject({
         label: z.string().optional(),
-        variant: z.enum(['multipleSelection', 'mutuallyExclusive']).optional(),
-        options: z.array(z.strictObject({ label: z.string(), value: z.string() })),
-        value: z.array(z.string()).optional().describe('The selected values.'),
-        displayStyle: z.enum(['checkbox', 'chips']).optional(),
-        filterable: z.literal(false).optional().describe('A filter is not supported.'),
+        min: z.number().optional(),
+        max: z.number(),
+        value: z.number().optional(),
         accessibility: control,
         weight,
-      }),
-    },
-    Slider: {
-      description: 'A slider that selects a number.',
-      props: z
-        .strictObject({
-          label: z.string().optional(),
-          min: z.number().optional(),
-          max: z.number(),
-          value: z.number().optional(),
-          accessibility: control,
-          weight,
-        })
-        .refine(hasName, NO_NAME),
-    },
-    DateTimeInput: {
-      description: 'A field for a date, a time, or both, as ISO 8601 text.',
-      props: z
-        .strictObject({
-          label: z.string().optional(),
-          value: z.string().optional(),
-          enableDate: z.boolean().optional(),
-          enableTime: z.boolean().optional(),
-          min: z.string().optional(),
-          max: z.string().optional(),
-          accessibility: control,
-          weight,
-        })
-        .refine(hasName, NO_NAME),
-    },
-  } satisfies Definitions
+      })
+      .refine(hasName, NO_NAME),
+  } satisfies ComponentDefinition
+}
+
+function dateTimeInputDefinition() {
+  return {
+    description: 'A field for a date, a time, or both, as ISO 8601 text.',
+    props: z
+      .strictObject({
+        label: z.string().optional(),
+        value: z.string().optional(),
+        enableDate: z.boolean().optional(),
+        enableTime: z.boolean().optional(),
+        min: z.string().optional(),
+        max: z.string().optional(),
+        accessibility: control,
+        weight,
+      })
+      .refine(hasName, NO_NAME),
+  } satisfies ComponentDefinition
 }
 
 /** The components of the A2UI basic catalog: `@ember-marquetry/joinery/a2ui`. */
 export function a2uiDefinitions(context: CatalogContext) {
   return {
-    ...a2uiPart1(context),
-    ...a2uiPart2(),
-    ...a2uiPart3(),
-    ...a2uiPart4(),
-  }
+    Text: textDefinition(),
+    Image: imageDefinition(context),
+    Icon: iconDefinition(),
+    Video: videoDefinition(context),
+    AudioPlayer: audioPlayerDefinition(context),
+    Row: rowDefinition(),
+    Column: columnDefinition(),
+    List: listDefinition(),
+    Card: cardDefinition(),
+    Tabs: tabsDefinition(),
+    Modal: modalDefinition(),
+    Divider: dividerDefinition(),
+    Button: buttonDefinition(),
+    TextField: textFieldDefinition(),
+    CheckBox: checkBoxDefinition(),
+    ChoicePicker: choicePickerDefinition(),
+    Slider: sliderDefinition(),
+    DateTimeInput: dateTimeInputDefinition(),
+  } satisfies Definitions
 }
 
 export type A2uiDefinitions = ReturnType<typeof a2uiDefinitions>
