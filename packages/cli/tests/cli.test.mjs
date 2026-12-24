@@ -427,3 +427,13 @@ test('an app without @ember-joinery/ember is told it needs it for the CSS', asyn
   const withEmber = app({ '@ember-joinery/ember': '^1.2.0', typescript: '^5.0.0' })
   assert.doesNotMatch((await cli(withEmber, ['add', 'badge'])).output, /@ember-joinery\/ember/)
 })
+
+test('an option that needs a value does not take the next option as its value', async () => {
+  for (const flag of ['--path', '-p', '--cwd', '-c']) {
+    const cwd = app()
+    const { code, output } = await cli(cwd, ['add', 'badge', flag, '--dry-run'])
+    assert.equal(code, 1, flag)
+    assert.match(output, new RegExp(`^${flag} needs a value`), flag)
+    assert.ok(!existsSync(join(cwd, 'marquetry.json')), flag)
+  }
+})

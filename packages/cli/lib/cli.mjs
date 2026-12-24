@@ -54,7 +54,8 @@ function parse(argv) {
     const arg = argv[i]
     if (Object.hasOwn(FLAGS, arg)) options[FLAGS[arg]] = true
     else if (Object.hasOwn(VALUES, arg)) {
-      if (argv[i + 1] === undefined) throw new Error(`${arg} needs a value`)
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith('-'))
+        throw new Error(`${arg} needs a value`)
       options[VALUES[arg]] = argv[++i]
     } else if (arg === '--diff' || arg === '--view') {
       const next = argv[i + 1]
