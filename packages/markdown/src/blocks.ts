@@ -86,6 +86,41 @@ function fenceOf(line: string) {
   return { indent: match[1]!.length, char: match[2]![0]!, length: match[2]!.length, info }
 }
 
+type Fence = NonNullable<ReturnType<typeof fenceOf>>
+
+const closingFence = (fence: Fence) =>
+  new RegExp(`^ {0,3}\\${fence.char}{${fence.length},}[ \\t]*$`)
+
+/** The end of the lines of a quote or an item: an open code block, a paragraph, or neither. */
+interface Tail {
+  close: RegExp | undefined
+  paragraph: boolean
+}
+
+/** The text of a line with no markers of the quotes and the lists that start in it. */
+function innermost(line: string, inCode: boolean): string {
+  let text = line.trimStart()
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    const item = inCode || RULE.test(text) ? undefined : listMarker(text)
+    if (QUOTE.test(text)) text = text.replace(QUOTE, '').trimStart()
+    else if (item) text = item.first.trimStart()
+    else break
+  }
+  return text
+}
+
+/** The end after one more line. Only a paragraph continues in a line with no marker or indent. */
+function follow(tail: Tail, line: string): Tail {
+  const text = innermost(line, tail.close !== undefined)
+  if (tail.close) return tail.close.test(text) ? { close: undefined, paragraph: false } : tail
+  const fence = fenceOf(text)
+  if (fence) return { close: closingFence(fence), paragraph: false }
+  const other = isBlank(text) || ATX.test(text) || RULE.test(text)
+  return { close: undefined, paragraph: !other && !(tail.paragraph && SETEXT.test(text)) }
+}
+
+const NO_TAIL: Tail = { close: undefined, paragraph: false }
+
 /** True when the line starts a block that ends a paragraph. */
 function interrupts(line: string): boolean {
   if (fenceOf(line) || ATX.test(line) || RULE.test(line) || QUOTE.test(line)) return true
@@ -146,12 +181,8 @@ interface Context {
   depth: number
 }
 
-function fenceBlock(
-  lines: string[],
-  index: number,
-  fence: NonNullable<ReturnType<typeof fenceOf>>,
-): Found {
-  const close = new RegExp(`^ {0,3}\\${fence.char}{${fence.length},}[ \\t]*$`)
+function fenceBlock(lines: string[], index: number, fence: Fence): Found {
+  const close = closingFence(fence)
   const body: string[] = []
   let next = index + 1
   let open = true
@@ -172,16 +203,17 @@ function fenceBlock(
 function quoteBlock(ctx: Context, index: number): Found {
   const { lines } = ctx
   const inner: string[] = []
-  let lazy = false
+  let tail = NO_TAIL
   let next = index
   while (next < lines.length) {
     const current = lines[next]!
     if (QUOTE.test(current)) {
       const stripped = current.replace(QUOTE, '')
       inner.push(stripped)
-      lazy = !isBlank(stripped) && !fenceOf(stripped)
-    } else if (lazy && !isBlank(current) && !interrupts(current)) {
+      tail = follow(tail, stripped)
+    } else if (tail.paragraph && !isBlank(current) && !interrupts(current)) {
       inner.push(current)
+      tail = follow(tail, current)
     } else {
       break
     }
@@ -196,7 +228,7 @@ interface ItemState {
   item: string[]
   content: number
   previousBlank: boolean
-  previousText: boolean
+  tail: Tail
 }
 
 function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
@@ -207,7 +239,7 @@ function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
     item: [marker.first],
     content: marker.content,
     previousBlank: false,
-    previousText: marker.first !== '',
+    tail: follow(NO_TAIL, marker.first),
   }
 
   const finish = () => {
@@ -234,7 +266,7 @@ function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
         item: [sibling.first],
         content: sibling.content,
         previousBlank: false,
-        previousText: sibling.first !== '',
+        tail: follow(NO_TAIL, sibling.first),
       }
     }
     next++
@@ -258,11 +290,12 @@ function stepItem(
   if (isBlank(current)) {
     state.item.push('')
     state.previousBlank = true
-    state.previousText = false
+    state.tail = follow(state.tail, '')
     return 'line'
   }
   if (indentOf(current) >= state.content) {
     state.item.push(current.slice(state.content))
+    state.tail = follow(state.tail, current.slice(state.content))
   } else {
     const sibling = listMarker(current)
     if (
@@ -272,12 +305,14 @@ function stepItem(
       sibling.indent < state.content
     )
       return 'sibling'
-    // A line that cannot end a paragraph continues the paragraph of the item.
-    if (!(state.previousText && !interrupts(current))) return 'stop'
+    // A line that cannot end a paragraph continues the paragraph of the item. It also stays in an
+    // open code block, because models often leave out the indent of the code.
+    const open = !state.previousBlank && (state.tail.paragraph || state.tail.close !== undefined)
+    if (!open || interrupts(current)) return 'stop'
     state.item.push(current.trim())
+    state.tail = follow(state.tail, current)
   }
   state.previousBlank = false
-  state.previousText = true
   return 'line'
 }
 
