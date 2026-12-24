@@ -180,6 +180,14 @@ describe('streamFrom', () => {
     expect(await collect(source(signal()))).toEqual(['x\n'])
   })
 
+  it('reads SSE for a content type in upper case', async () => {
+    const response = new Response(body(['data: x\n\n']), {
+      headers: { 'content-type': 'Text/Event-Stream' },
+    })
+    const source = streamFrom('/api/ui', { fetch: respond(response) })
+    expect(await collect(source(signal()))).toEqual(['x\n'])
+  })
+
   it('does not read SSE when the caller sets the format jsonl', async () => {
     const response = new Response(body(['data: x\n\n']), {
       headers: { 'content-type': 'text/event-stream' },
