@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -444,4 +444,23 @@ test('--path works with a marquetry.json that has no path', async () => {
   assert.equal((await cli(cwd, ['add', 'badge', '--path', 'app/ui'])).code, 0)
   assert.ok(existsSync(join(cwd, 'app/ui/components/display/badge.gts')))
   assert.equal(JSON.parse(readFileSync(join(cwd, 'marquetry.json'), 'utf8')).path, 'app/ui')
+})
+
+test('an app in a monorepo uses the lockfile of the nearest folder above it', async () => {
+  const pm = async (root, files) => {
+    const cwd = join(root, 'apps/web')
+    mkdirSync(cwd, { recursive: true })
+    for (const file of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true })
+      writeFileSync(join(root, file), '{}')
+    }
+    return (await cli(cwd, ['add', 'badge'])).installs[0].pm
+  }
+  const folder = () => mkdtempSync(join(tmpdir(), 'cli-mono-'))
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml']), 'pnpm')
+  assert.equal(await pm(folder(), ['yarn.lock']), 'yarn')
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml', 'apps/web/package-lock.json']), 'npm')
+  // The root of a Git repository ends the search.
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml', 'apps/.git/HEAD']), 'npm')
+  assert.equal(await pm(folder(), ['.git/HEAD']), 'npm')
 })

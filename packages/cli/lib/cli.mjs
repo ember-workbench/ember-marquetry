@@ -94,12 +94,23 @@ const older = (a, b) => {
   return false
 }
 
-/** The package manager the lockfile names, as shadcn picks it. */
+const LOCKFILES = [
+  ['pnpm-lock.yaml', 'pnpm'],
+  ['yarn.lock', 'yarn'],
+  ['bun.lock', 'bun'],
+  ['bun.lockb', 'bun'],
+  ['package-lock.json', 'npm'],
+]
+
+/**
+ * The package manager the lockfile names, as shadcn picks it. The lockfile of a monorepo is in a
+ * folder above the app. The search ends at the root of the Git repository.
+ */
 function packageManager(cwd) {
-  if (existsSync(join(cwd, 'pnpm-lock.yaml'))) return 'pnpm'
-  if (existsSync(join(cwd, 'yarn.lock'))) return 'yarn'
-  if (existsSync(join(cwd, 'bun.lock')) || existsSync(join(cwd, 'bun.lockb'))) return 'bun'
-  return 'npm'
+  const found = LOCKFILES.find(([file]) => existsSync(join(cwd, file)))
+  if (found) return found[1]
+  const parent = dirname(cwd)
+  return parent === cwd || existsSync(join(cwd, '.git')) ? 'npm' : packageManager(parent)
 }
 
 /**
