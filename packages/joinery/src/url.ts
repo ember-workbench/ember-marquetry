@@ -69,11 +69,16 @@ function parseAbsolute(text: string): URL | null {
   }
 }
 
+const isAbsolute = (text: string) => HAS_SCHEME.test(text) || text.startsWith('//')
+
 function check(value: unknown, hosts: readonly string[] | undefined, media: boolean): boolean {
   if (typeof value !== 'string') return false
   const text = value.trim()
   if (isSuspect(text)) return false
-  if (!HAS_SCHEME.test(text) && !text.startsWith('//')) return true
+  return !isAbsolute(text) || checkAbsolute(text, hosts, media)
+}
+
+function checkAbsolute(text: string, hosts: readonly string[] | undefined, media: boolean) {
   const url = parseAbsolute(text)
   if (!url || !SCHEMES.has(url.protocol)) return false
   if (url.protocol === 'mailto:' || url.protocol === 'tel:') return !media

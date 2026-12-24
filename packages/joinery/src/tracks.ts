@@ -43,6 +43,11 @@ export function checkAreas(rows: unknown): string | null {
   const width = Array.isArray(rows[0]) ? rows[0].length : 0
   if (width === 0) return 'Each row needs one cell or more'
   const boxes = new Map<string, Box>()
+  return addRows(boxes, rows, width) ?? findHole(rows as string[][], boxes)
+}
+
+/** Grows the boxes with each row. Returns the first problem, or `null`. */
+function addRows(boxes: Map<string, Box>, rows: unknown[], width: number): string | null {
   for (const [y, row] of rows.entries()) {
     if (!Array.isArray(row) || row.length !== width) {
       return 'Each row needs the same number of cells'
@@ -50,7 +55,7 @@ export function checkAreas(rows: unknown): string | null {
     const problem = addRow(boxes, row, y)
     if (problem) return problem
   }
-  return findHole(rows as string[][], boxes)
+  return null
 }
 
 interface Box {

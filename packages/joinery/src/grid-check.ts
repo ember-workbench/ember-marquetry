@@ -34,6 +34,13 @@ function declared(areas: unknown): Set<string> | null {
   return names
 }
 
+/** The area that a `GridArea` child names, or `undefined` for a different element. */
+function areaOf(spec: Spec, child: string): string | undefined {
+  const part = Object.hasOwn(spec.elements, child) ? spec.elements[child] : undefined
+  const area = part?.props?.['area']
+  return part?.type === 'GridArea' && typeof area === 'string' ? area : undefined
+}
+
 /**
  * Finds each `GridArea` child that names an area that does not exist. The schema of one
  * element cannot see its parent, so the catalog does not find these. At render, such a child
@@ -46,9 +53,8 @@ export function validateGridAreas(spec: Spec): GridAreaIssue[] {
     const names = declared(element.props?.['areas'])
     if (!names) continue
     for (const child of element.children) {
-      const part = Object.hasOwn(spec.elements, child) ? spec.elements[child] : undefined
-      const area = part?.props?.['area']
-      if (part?.type !== 'GridArea' || typeof area !== 'string' || names.has(area)) continue
+      const area = areaOf(spec, child)
+      if (area === undefined || names.has(area)) continue
       issues.push({
         elementId,
         child,
