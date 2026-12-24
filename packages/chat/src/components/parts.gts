@@ -273,6 +273,37 @@ export const DataPart: TOC<{
   {{/let}}
 </template>
 
+/** The component for the type of the part. */
+const Part: TOC<{ Args: { part: MessagePart; message: ThreadMessage; chat: ChatContext } }> = <template>
+  {{! This line keeps the indent of the parts, and so the white space of the page. }}
+        {{#let (as @part "text") as |p|}}
+          {{#if p}}<TextPart
+              @part={{p}}
+              @role={{@message.role}}
+              @isSafeUrl={{@chat.isSafeUrl}}
+              @isSafeImageUrl={{@chat.isSafeImageUrl}}
+            />{{/if}}
+        {{/let}}
+        {{#let (as @part "reasoning") as |p|}}
+          {{#if p}}<ReasoningPart
+              @part={{p}}
+              @streaming={{is @message.status "streaming"}}
+              @chat={{@chat}}
+            />{{/if}}
+        {{/let}}
+        {{#let (as @part "surface") as |p|}}
+          {{#if p}}
+            <SurfacePart @part={{p}} @streaming={{is @message.status "streaming"}} @chat={{@chat}} />
+          {{/if}}
+        {{/let}}
+        {{#let (as @part "tool") as |p|}}
+          {{#if p}}<ToolPartView @part={{p}} @chat={{@chat}} />{{/if}}
+        {{/let}}
+        {{#let (as @part "data") as |p|}}
+          {{#if p}}<DataPart @part={{p}} @chat={{@chat}} />{{/if}}
+        {{/let}}
+</template>
+
 /** One message of the thread, with a component for each part. */
 export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContext } }> = <template>
   <Message
@@ -283,34 +314,9 @@ export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContex
     as |m|
   >
     <m.Content>
-      {{#each @message.parts key="@index" as |part|}}
-        {{#let (as part "text") as |p|}}
-          {{#if p}}<TextPart
-              @part={{p}}
-              @role={{@message.role}}
-              @isSafeUrl={{@chat.isSafeUrl}}
-              @isSafeImageUrl={{@chat.isSafeImageUrl}}
-            />{{/if}}
-        {{/let}}
-        {{#let (as part "reasoning") as |p|}}
-          {{#if p}}<ReasoningPart
-              @part={{p}}
-              @streaming={{is @message.status "streaming"}}
-              @chat={{@chat}}
-            />{{/if}}
-        {{/let}}
-        {{#let (as part "surface") as |p|}}
-          {{#if p}}
-            <SurfacePart @part={{p}} @streaming={{is @message.status "streaming"}} @chat={{@chat}} />
-          {{/if}}
-        {{/let}}
-        {{#let (as part "tool") as |p|}}
-          {{#if p}}<ToolPartView @part={{p}} @chat={{@chat}} />{{/if}}
-        {{/let}}
-        {{#let (as part "data") as |p|}}
-          {{#if p}}<DataPart @part={{p}} @chat={{@chat}} />{{/if}}
-        {{/let}}
-      {{/each}}
+      {{#each @message.parts key="@index" as |part|~}}
+        <Part @part={{part}} @message={{@message}} @chat={{@chat}} />
+      {{~/each}}
     </m.Content>
   </Message>
 </template>
