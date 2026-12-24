@@ -58,16 +58,18 @@ function firstFrom(list: readonly number[] | undefined, min: number): number | u
   return list[low]
 }
 
+/** True for a backslash that escapes the character after it. */
+const isEscape = (source: string, at: number) =>
+  source[at] === '\\' && PUNCTUATION.test(source[at + 1] ?? '')
+
 /** Matches each "(" of a link destination to its ")". An escaped parenthesis does not count. */
 function indexParens(source: string, parens: Map<number, number>): void {
   const open: number[] = []
   for (let at = 0; at < source.length; at++) {
     const char = source[at]
-    if (char === '\\' && PUNCTUATION.test(source[at + 1] ?? '')) {
-      at++
-    } else if (char === '(') {
-      open.push(at)
-    } else if (char === ')' && open.length > 0) {
+    if (isEscape(source, at)) at++
+    else if (char === '(') open.push(at)
+    else if (char === ')' && open.length > 0) {
       parens.set(open.pop()!, at)
     }
   }

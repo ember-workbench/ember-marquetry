@@ -97,6 +97,8 @@ interface Tail {
   paragraph: boolean
 }
 
+const NO_TAIL: Tail = { close: undefined, paragraph: false }
+
 /** The text of a line with no markers of the quotes and the lists that start in it. */
 function innermost(line: string, inCode: boolean): string {
   let text = line.trimStart()
@@ -109,31 +111,44 @@ function innermost(line: string, inCode: boolean): string {
   return text
 }
 
+/** True when a line continues or starts a paragraph. A line of "=" after a paragraph does not. */
+function isParagraphLine(text: string, afterParagraph: boolean): boolean {
+  if (isBlank(text) || ATX.test(text) || RULE.test(text)) return false
+  return !(afterParagraph && SETEXT.test(text))
+}
+
 /** The end after one more line. Only a paragraph continues in a line with no marker or indent. */
 function follow(tail: Tail, line: string): Tail {
   const text = innermost(line, tail.close !== undefined)
-  if (tail.close) return tail.close.test(text) ? { close: undefined, paragraph: false } : tail
+  if (tail.close) return tail.close.test(text) ? NO_TAIL : tail
   const fence = fenceOf(text)
-  if (fence) return { close: closingFence(fence), paragraph: false }
-  const other = isBlank(text) || ATX.test(text) || RULE.test(text)
-  return { close: undefined, paragraph: !other && !(tail.paragraph && SETEXT.test(text)) }
+  return fence
+    ? { close: closingFence(fence), paragraph: false }
+    : { close: undefined, paragraph: isParagraphLine(text, tail.paragraph) }
 }
 
-const NO_TAIL: Tail = { close: undefined, paragraph: false }
+const startsLeafOrQuote = (line: string) =>
+  fenceOf(line) !== undefined || ATX.test(line) || RULE.test(line) || QUOTE.test(line)
 
 /** True when the line starts a block that ends a paragraph. */
 function interrupts(line: string): boolean {
-  if (fenceOf(line) || ATX.test(line) || RULE.test(line) || QUOTE.test(line)) return true
+  if (startsLeafOrQuote(line)) return true
   const marker = listMarker(line)
   // An empty item, or an ordered item that does not start at 1, cannot end a paragraph.
   return marker !== undefined && marker.first !== '' && (!marker.ordered || marker.start === 1)
 }
 
-/** The cells of a table row. An escaped pipe stays in the cell, and the inline parser reads it. */
-function cells(line: string): string[] {
+/** The text of a table row with no pipe at its start and its end. */
+function rowText(line: string): string {
   let text = line.trim()
   if (text.startsWith('|')) text = text.slice(1)
   if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1)
+  return text
+}
+
+/** The cells of a table row. An escaped pipe stays in the cell, and the inline parser reads it. */
+function cells(line: string): string[] {
+  const text = rowText(line)
   const out: string[] = []
   let cell = ''
   for (let index = 0; index < text.length; index++) {
@@ -155,11 +170,14 @@ function delimiterRow(line: string | undefined, count: number): Align[] | undefi
   if (line === undefined || !line.includes('-')) return undefined
   const row = cells(line)
   if (row.length !== count || !row.every(cell => DELIMITER_CELL.test(cell))) return undefined
-  return row.map(cell => {
-    const start = cell.startsWith(':')
-    const end = cell.endsWith(':')
-    return start && end ? 'center' : end ? 'end' : start ? 'start' : null
-  })
+  return row.map(alignOf)
+}
+
+/** The alignment of a cell of the delimiter row, such as `:-:`. */
+function alignOf(cell: string): Align {
+  const start = cell.startsWith(':')
+  if (cell.endsWith(':')) return start ? 'center' : 'end'
+  return start ? 'start' : null
 }
 
 function paragraphText(lines: string[]): string {
@@ -231,16 +249,15 @@ interface ItemState {
   tail: Tail
 }
 
+function startItem({ first, content }: ListMarker): ItemState {
+  return { item: [first], content, previousBlank: false, tail: follow(NO_TAIL, first) }
+}
+
 function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
   const { lines } = ctx
   const items: Block[][] = []
   let loose = false
-  let state: ItemState = {
-    item: [marker.first],
-    content: marker.content,
-    previousBlank: false,
-    tail: follow(NO_TAIL, marker.first),
-  }
+  let state = startItem(marker)
 
   const finish = () => {
     const { item } = state
@@ -261,13 +278,7 @@ function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
     if (step === 'sibling') {
       finish()
       if (state.previousBlank) loose = true
-      const sibling = listMarker(current)!
-      state = {
-        item: [sibling.first],
-        content: sibling.content,
-        previousBlank: false,
-        tail: follow(NO_TAIL, sibling.first),
-      }
+      state = startItem(listMarker(current)!)
     }
     next++
   }
@@ -276,6 +287,30 @@ function listBlock(ctx: Context, index: number, marker: ListMarker): Found {
     ? { type: 'list', ordered: true, start: marker.start, tight: !loose, items }
     : { type: 'list', ordered: false, tight: !loose, items }
   return { block, next }
+}
+
+/** Adds a line to the item. */
+function addLine(state: ItemState, line: string): 'line' {
+  state.item.push(line)
+  state.previousBlank = isBlank(line)
+  state.tail = follow(state.tail, line)
+  return 'line'
+}
+
+/**
+ * True when a line with no indent continues the item. A line that cannot end a paragraph continues
+ * the paragraph of the item. It also stays in an open code block, because models often leave out
+ * the indent of the code.
+ */
+function continues({ previousBlank, tail }: ItemState, line: string): boolean {
+  return !previousBlank && (tail.paragraph || tail.close !== undefined) && !interrupts(line)
+}
+
+/** True when the line starts the next item of the list. */
+function isSibling(state: ItemState, marker: ListMarker, line: string): boolean {
+  if (RULE.test(line)) return false
+  const sibling = listMarker(line)
+  return sibling !== undefined && sibling.kind === marker.kind && sibling.indent < state.content
 }
 
 /**
@@ -287,37 +322,16 @@ function stepItem(
   marker: ListMarker,
   current: string,
 ): 'stop' | 'sibling' | 'line' {
-  if (isBlank(current)) {
-    state.item.push('')
-    state.previousBlank = true
-    state.tail = follow(state.tail, '')
-    return 'line'
-  }
-  if (indentOf(current) >= state.content) {
-    state.item.push(current.slice(state.content))
-    state.tail = follow(state.tail, current.slice(state.content))
-  } else {
-    const sibling = listMarker(current)
-    if (
-      sibling &&
-      !RULE.test(current) &&
-      sibling.kind === marker.kind &&
-      sibling.indent < state.content
-    )
-      return 'sibling'
-    // A line that cannot end a paragraph continues the paragraph of the item. It also stays in an
-    // open code block, because models often leave out the indent of the code.
-    const open = !state.previousBlank && (state.tail.paragraph || state.tail.close !== undefined)
-    if (!open || interrupts(current)) return 'stop'
-    state.item.push(current.trim())
-    state.tail = follow(state.tail, current)
-  }
-  state.previousBlank = false
-  return 'line'
+  if (isBlank(current)) return addLine(state, '')
+  if (indentOf(current) >= state.content) return addLine(state, current.slice(state.content))
+  if (isSibling(state, marker, current)) return 'sibling'
+  return continues(state, current) ? addLine(state, current.trim()) : 'stop'
 }
 
+/** A table, when the line has a pipe and a delimiter row follows it. */
 function tableBlock(ctx: Context, index: number): Found | undefined {
   const { lines } = ctx
+  if (!lines[index]!.includes('|')) return undefined
   const inline = (text: string): Inline[] => parseInline(text, ctx.options)
   const head = cells(lines[index]!)
   const align = delimiterRow(lines[index + 1], head.length)
@@ -359,22 +373,26 @@ function paragraphBlock(ctx: Context, index: number): Found {
   }
 }
 
+function headingBlock(ctx: Context, index: number): Found | undefined {
+  const heading = atx(ctx.lines[index]!)
+  if (!heading) return undefined
+  const level = heading.level as 1 | 2 | 3 | 4 | 5 | 6
+  const children = parseInline(heading.text, ctx.options)
+  return { block: { type: 'heading', level, children }, next: index + 1 }
+}
+
 /** Reads the block that starts at `index`. A line that is not blank always gives a block. */
 function readBlock(ctx: Context, index: number): Found {
   const line = ctx.lines[index]!
   const fence = fenceOf(line)
   if (fence) return fenceBlock(ctx.lines, index, fence)
-  const heading = atx(line)
-  if (heading) {
-    const level = heading.level as 1 | 2 | 3 | 4 | 5 | 6
-    const children = parseInline(heading.text, ctx.options)
-    return { block: { type: 'heading', level, children }, next: index + 1 }
-  }
+  const heading = headingBlock(ctx, index)
+  if (heading) return heading
   if (RULE.test(line)) return { block: { type: 'rule' }, next: index + 1 }
   if (QUOTE.test(line)) return quoteBlock(ctx, index)
   const marker = listMarker(line)
   if (marker) return listBlock(ctx, index, marker)
-  return (line.includes('|') ? tableBlock(ctx, index) : undefined) ?? paragraphBlock(ctx, index)
+  return tableBlock(ctx, index) ?? paragraphBlock(ctx, index)
 }
 
 /** Parses lines to blocks. */
