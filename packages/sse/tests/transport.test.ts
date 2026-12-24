@@ -198,6 +198,19 @@ describe('jsonlTransport', () => {
     ])
   })
 
+  it('uses the method of the app, and POST when the app gives none', async () => {
+    const methods: unknown[] = []
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      methods.push(init!.method)
+      return response([])
+    }
+    for (const options of [{ method: 'PUT' }, {}, { method: undefined }]) {
+      const transport = jsonlTransport('/ui', { ...options, fetch } as never)
+      await collect(transport.send(thread(), new AbortController().signal))
+    }
+    expect(methods).toEqual(['PUT', 'POST', 'POST'])
+  })
+
   it('uses the body function of the app', async () => {
     let body: unknown
     const transport = jsonlTransport('/ui', {

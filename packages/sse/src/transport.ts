@@ -59,7 +59,7 @@ export function jsonlTransport(
   input: string | URL,
   options: JsonlTransportOptions = {},
 ): ChatTransport {
-  const { surfaceId = 'main', mixed = false, body, headers, ...init } = options
+  const { surfaceId = 'main', mixed = false, method = 'POST', body, headers, ...init } = options
 
   async function* run(thread: Thread, signal: AbortSignal): AsyncGenerator<AgentEvent> {
     yield { type: 'run-start' }
@@ -73,7 +73,7 @@ export function jsonlTransport(
     requestHeaders.set('content-type', 'application/json')
     const source = streamFrom(input, {
       ...init,
-      method: 'POST',
+      method,
       headers: requestHeaders,
       body: JSON.stringify(payload),
       format: 'jsonl',
