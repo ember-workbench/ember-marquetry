@@ -155,9 +155,10 @@ const TYPE_TESTS: Record<string, (value: unknown) => boolean> = {
   null: value => value === null,
 }
 
-function typeMatches(type: string, value: unknown): boolean {
-  return Object.hasOwn(TYPE_TESTS, type) && TYPE_TESTS[type]!(value)
-}
+const isKnownType = (type: string) => Object.hasOwn(TYPE_TESTS, type)
+
+const formatTest = (format: string) =>
+  Object.hasOwn(FORMATS, format) ? FORMATS[format] : undefined
 
 const empty = (value: unknown) => value === undefined || value === null || value === ''
 
@@ -181,19 +182,27 @@ function reportUnsupported(node: Node, path: Path, issues: string[]) {
         : `"${key}" at ${where(path)} is not supported`,
     )
   }
-  if (typeof node.format === 'string' && !FORMATS[node.format]) {
+  if (typeof node.format === 'string' && !formatTest(node.format)) {
     issues.push(`The format "${node.format}" at ${where(path)} is not supported`)
+  }
+  for (const type of typesOf(node)) {
+    if (!isKnownType(type)) issues.push(`The type "${type}" at ${where(path)} is not supported`)
   }
 }
 
+/** The types of a node, as text. */
+function typesOf({ type }: Node): string[] {
+  if (Array.isArray(type)) return type.map(String)
+  return typeof type === 'string' ? [type] : []
+}
+
 function typeChecks(node: Node, { messages }: Context): Check[] {
-  const types =
-    typeof node.type === 'string' ? [node.type] : Array.isArray(node.type) ? node.type : undefined
-  if (!types) return []
+  const types = typesOf(node).filter(isKnownType)
+  if (types.length === 0) return []
   return [
     (value, at, out) => {
-      if (!types.some(type => typeMatches(String(type), value))) {
-        out.push({ message: messages.type(String(types[0])), path: at })
+      if (!types.some(type => TYPE_TESTS[type]!(value))) {
+        out.push({ message: messages.type(types[0]!), path: at })
       }
     },
   ]
@@ -279,9 +288,9 @@ function limitChecks(node: Node, rules: LimitRule[], { messages }: Context): Che
 }
 
 function formatChecks(node: Node, { messages }: Context): Check[] {
-  if (typeof node.format !== 'string' || !FORMATS[node.format]) return []
-  const format = node.format
-  const test = FORMATS[format]!
+  const { format } = node
+  const test = typeof format === 'string' ? formatTest(format) : undefined
+  if (typeof format !== 'string' || !test) return []
   return [
     (value, at, out) => {
       if (typeof value === 'string' && !test(value))
