@@ -460,6 +460,23 @@ describe('createAppHost', () => {
       }
     })
 
+    it('ends at once when the host stops before the answer', async () => {
+      vi.useFakeTimers()
+      try {
+        const app = host()
+        notify('ui/notifications/initialized')
+        const ended = vi.fn()
+        void app.teardown('closed').then(() => ended('first'))
+        void app.teardown('closed again').then(() => ended('second'))
+        app.dispose()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(ended.mock.calls).toEqual([['first'], ['second']])
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('stops at once when the app is not initialized', async () => {
       const app = host()
       await app.teardown('closed')

@@ -355,7 +355,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
   let resultSent = false
   let nextId = 1
   const queue: JsonRpcMessage[] = []
-  const pending = new Map<string | number, (message: JsonRpcResponse) => void>()
+  const pending = new Map<string | number, () => void>()
   const post = core.post
 
   /** Sends a notification after the app is initialized, and queues it before. */
@@ -407,7 +407,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
       if ('id' in data && data.id !== undefined) void onRequest(data.id, data.method, params)
       else onNotification(data.method, params)
     } else if ('id' in data) {
-      pending.get(data.id)?.(data as JsonRpcResponse)
+      pending.get(data.id)?.()
       pending.delete(data.id)
     }
   }
@@ -415,6 +415,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
   function dispose() {
     if (machine.can.close) machine.close()
     queue.length = 0
+    for (const done of [...pending.values()]) done()
     pending.clear()
     options.window.removeEventListener('message', onMessage)
   }
