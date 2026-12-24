@@ -122,6 +122,14 @@ function callValue(ctx: Context, input: Json, where: string): unknown {
   return UNSUPPORTED
 }
 
+/** The entries of an object. A write of `__proto__` sets a prototype, so that key is reported. */
+function safeEntries(ctx: Context, input: Json, where: string): [string, unknown][] {
+  return Object.entries(input).filter(([key]) => {
+    if (key === '__proto__') ctx.issues.push(`${where}.__proto__: this key is not permitted`)
+    return key !== '__proto__'
+  })
+}
+
 function convertValue(ctx: Context, input: unknown, where: string): unknown {
   if (Array.isArray(input)) {
     return input
@@ -132,7 +140,7 @@ function convertValue(ctx: Context, input: unknown, where: string): unknown {
   if (isPathOnly(input)) return pathValue(input.path, false)
   if (typeof input.call === 'string') return callValue(ctx, input, where)
   const out: Json = {}
-  for (const [key, item] of Object.entries(input)) {
+  for (const [key, item] of safeEntries(ctx, input, where)) {
     const converted = convertValue(ctx, item, `${where}.${key}`)
     if (converted !== UNSUPPORTED) out[key] = converted
   }
@@ -266,7 +274,7 @@ function convertSlots(ctx: Scope, component: Json, out: SpecElement) {
 /** Converts the keys of a component that become props. */
 function convertProps(ctx: Scope, type: string, component: Json): Json {
   const props: Json = {}
-  for (const [key, raw] of Object.entries(component)) {
+  for (const [key, raw] of safeEntries(ctx, component, ctx.id)) {
     if (STRUCTURE.has(key)) continue
     const where = `${ctx.id}.${key}`
     const converted =

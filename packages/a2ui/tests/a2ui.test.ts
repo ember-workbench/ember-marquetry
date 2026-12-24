@@ -595,4 +595,22 @@ describe('a value that the converter leaves out', () => {
       'deleteSurface: "reason" is not applied',
     ])
   })
+
+  it('reports a key that can change a prototype', () => {
+    const { spec, issues } = specOf(
+      components(
+        JSON.parse(
+          '{"id":"root","component":"Text","__proto__":{"text":"a"},"o":{"__proto__":{"b":1},"c":2}}',
+        ),
+      ),
+    )
+    const { props } = spec.elements.root!
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype)
+    expect(Object.getPrototypeOf(props.o)).toBe(Object.prototype)
+    expect(props).toEqual({ o: { c: 2 } })
+    expect(issues).toEqual([
+      'root.__proto__: this key is not permitted',
+      'root.o.__proto__: this key is not permitted',
+    ])
+  })
 })
