@@ -516,3 +516,38 @@ describe('convertA2ui with an input that is not a list', () => {
     expect(reads).toBe(1)
   })
 })
+
+describe('a value that the converter leaves out', () => {
+  const action = (value: unknown) =>
+    specOf(components({ id: 'root', component: 'Button', action: value }))
+  const root = (component: Record<string, unknown>) =>
+    specOf(components({ id: 'root', component: 'Card', ...component }))
+  const call = { call: 'formatDate', args: {} }
+
+  it('makes no openUrl action when it cannot convert the URL', () => {
+    const { spec, issues } = action({ functionCall: { call: 'openUrl', args: { url: call } } })
+    expect(spec.elements.root!.on).toBeUndefined()
+    expect(issues).toEqual(['root.action.url: the function "formatDate" is not supported'])
+  })
+
+  it('makes an event with no context when it cannot convert the context', () => {
+    const { spec, issues } = action({ event: { name: 'go', context: call } })
+    expect(spec.elements.root!.on!.action).toEqual({
+      action: A2UI_EVENT,
+      params: { name: 'go', surfaceId: 's', sourceComponentId: 'root' },
+    })
+    expect(issues).toEqual(['root.action.context: the function "formatDate" is not supported'])
+  })
+
+  it('makes a tab with no title when it cannot convert the title', () => {
+    const { spec, issues } = root({ tabs: [{ title: call, child: 'a' }] })
+    expect(spec.elements.root!.props).toStrictEqual({ tabs: [{}] })
+    expect(issues).toEqual(['root.tabs[0].title: the function "formatDate" is not supported'])
+  })
+
+  it('reports a context of an event that is not an object', () => {
+    const { spec, issues } = action({ event: { name: 'go', context: 'x' } })
+    expect(spec.elements.root!.on!.action).toMatchObject({ params: { name: 'go' } })
+    expect(issues).toEqual(['root: the context "x" of the action is not an object'])
+  })
+})

@@ -142,16 +142,20 @@ function convertValue(ctx: Context, input: unknown, where: string): unknown {
 function eventAction(ctx: Scope, event: Json & { name: string }): ActionCall {
   const params: Json = { name: event.name, surfaceId: ctx.surfaceId, sourceComponentId: ctx.id }
   if (isObject(event.context)) {
-    params.context = convertValue(ctx, event.context, `${ctx.id}.action.context`)
+    const context = convertValue(ctx, event.context, `${ctx.id}.action.context`)
+    if (context !== UNSUPPORTED) params.context = context
+  } else if (event.context !== undefined) {
+    ctx.issues.push(
+      `${ctx.id}: the context ${JSON.stringify(event.context)} of the action is not an object`,
+    )
   }
   return { action: A2UI_EVENT, params }
 }
 
-function openUrlAction(ctx: Scope, args: Json): ActionCall {
-  return {
-    action: A2UI_OPEN_URL,
-    params: { url: convertValue(ctx, args.url, `${ctx.id}.action.url`) },
-  }
+/** Returns nothing when the converter cannot convert the URL. The issue is in the list then. */
+function openUrlAction(ctx: Scope, args: Json): ActionCall | undefined {
+  const url = convertValue(ctx, args.url, `${ctx.id}.action.url`)
+  return url === UNSUPPORTED ? undefined : { action: A2UI_OPEN_URL, params: { url } }
 }
 
 function convertAction(ctx: Scope, input: unknown): ActionCall | undefined {
@@ -219,7 +223,7 @@ function convertChildren(ctx: Scope, component: Json, out: SpecElement) {
 function convertTabs(
   ctx: Scope,
   tabs: unknown,
-): { titles: { title: unknown }[]; children: string[] } | undefined {
+): { titles: { title?: unknown }[]; children: string[] } | undefined {
   if (tabs === undefined) return undefined
   if (!Array.isArray(tabs)) {
     ctx.issues.push(`${ctx.id}: "tabs" is not a list`)
@@ -232,9 +236,10 @@ function convertTabs(
     return false
   })
   return {
-    titles: list.map((tab, i) => ({
-      title: convertValue(ctx, tab.title, `${ctx.id}.tabs[${i}].title`),
-    })),
+    titles: list.map((tab, i) => {
+      const title = convertValue(ctx, tab.title, `${ctx.id}.tabs[${i}].title`)
+      return title === UNSUPPORTED ? {} : { title }
+    }),
     children: list.map(tab => tab.child).filter(isId),
   }
 }
