@@ -128,7 +128,8 @@ export function createSpecStream(options: SpecStreamOptions = {}): SpecStream {
     } else if (FENCE.test(source)) {
       completeFence(events, source + newline)
     } else if (source.trim() === '' && (heldFence !== null || inPatchFence)) {
-      // A blank line between a fence and its patches.
+      // The line waits with the fence: it is text when no patch follows.
+      if (heldFence !== null) heldFence += source + newline
     } else {
       releaseFence(events)
       events.push({ type: 'text', text: source + newline })
