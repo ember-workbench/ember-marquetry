@@ -215,7 +215,7 @@ test('--diff without a path shows at most the first 5 files', async () => {
   const cwd = app()
   const { output } = await cli(cwd, ['add', '--all', '--diff'])
   assert.equal(output.match(/^--- /gm).length, 5)
-  assert.match(output, /more/)
+  assert.match(output, /… and \d+ more changed files\. Name one: --diff <file>\.\n$/)
 })
 
 test('--view prints this version’s files, or the one named, and writes nothing', async () => {
@@ -484,6 +484,7 @@ test('an unknown command, an unknown option and a missing value are errors with 
   for (const [args, message] of [
     [['remove', 'badge'], 'Unknown command "remove".\n\nUsage:'],
     [['add', 'badge', '--force'], 'Unknown option --force\n\nUsage:'],
+    [['add', 'badge', '--view', '--cwd=a.b'], 'Unknown option --cwd=a.b\n\nUsage:'],
     [['add', 'badge', '--path'], '--path needs a value\n\nUsage:'],
   ]) {
     const { code, output } = await cli(app(), args)
@@ -514,6 +515,13 @@ test('--view with no path shows 5 files and counts the others, also next to --di
     (await cli(app(), ['add', '--all', '--view', 'badge.gts'])).output,
     /more files/,
   )
+})
+
+test('add asks nothing with no terminal', async () => {
+  const cwd = app()
+  await cli(cwd, ['add', 'button'])
+  writeFileSync(target(cwd, 'components/inputs/button.gts'), 'mine\n')
+  assert.deepEqual((await cli(cwd, ['add', 'button'], { answer: true })).questions, [])
 })
 
 test('--diff says when nothing changed', async () => {
@@ -547,6 +555,7 @@ test('add says what it created, updated and skipped, and when all is up to date'
     (await cli(cwd, ['add', 'input'])).output,
     /^\nSkipped 1 changed file \(yours are kept\):\n {2}app\/marquetry\/helpers\.ts\nCompare with/,
   )
+  assert.doesNotMatch((await cli(cwd, ['add', 'input'])).output, /up to date/)
   writeFileSync(target(cwd, 'components/inputs/input.gts'), 'mine\n')
   assert.match((await cli(cwd, ['add', 'input'])).output, /^\nSkipped 2 changed files \(/)
   assert.match((await cli(cwd, ['add', 'input', '-o'])).output, /^Updated app\/marquetry\//)
