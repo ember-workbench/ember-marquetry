@@ -296,6 +296,7 @@ function lineEnd({ source, out }: Scan, index: number): number | undefined {
   const last = out.at(-1)
   if (last?.type === 'text' && / {2,}$/.test(last.text)) {
     last.text = last.text.replace(/ +$/, '')
+    if (last.text === '') out.pop()
     out.push({ type: 'break' })
   } else {
     if (last?.type === 'text') last.text = last.text.replace(/ +$/, '')

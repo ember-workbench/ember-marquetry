@@ -187,6 +187,14 @@ describe('escapes and breaks', () => {
     ])
   })
 
+  it('gives no empty text node before a hard break', () => {
+    expect(parseInline('`a`  \nb')).toEqual([
+      { type: 'code', text: 'a' },
+      { type: 'break' },
+      text('b'),
+    ])
+  })
+
   it('keeps HTML as text', () => {
     expect(parseInline('<b onclick="x">hi</b>')).toEqual([text('<b onclick="x">hi</b>')])
   })
