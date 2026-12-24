@@ -485,3 +485,34 @@ describe('input that is not valid', () => {
     expect(issues).toEqual(['a.text: the function "now" is not supported'])
   })
 })
+
+describe('convertA2ui with an input that is not a list', () => {
+  const convert = (input: unknown) => () => convertA2ui(input as never)
+  const spread = 'Spread syntax requires ...iterable[Symbol.iterator] to be a function'
+
+  it('throws the TypeError of a spread, with the message of the spread', () => {
+    expect(convert(5)).toThrow(new TypeError(spread))
+    expect(convert(true)).toThrow(new TypeError(spread))
+    expect(convert({ length: 1, 0: {} })).toThrow(new TypeError(spread))
+    expect(convert(undefined)).toThrow(
+      new TypeError('input is not iterable (cannot read property undefined)'),
+    )
+    expect(convert(null)).toThrow(
+      new TypeError('input is not iterable (cannot read property null)'),
+    )
+  })
+
+  it('reads the iterator of a list one time, and accepts any iterable', () => {
+    let reads = 0
+    const iterable = {
+      get [Symbol.iterator]() {
+        reads += 1
+        return function* () {
+          yield { version: 'v0.9.1', createSurface: { surfaceId: 's', catalogId: 'c' } }
+        }
+      },
+    }
+    expect(Object.keys(convertA2ui(iterable as never).specs)).toEqual(['s'])
+    expect(reads).toBe(1)
+  })
+})

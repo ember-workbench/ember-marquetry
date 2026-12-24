@@ -75,14 +75,23 @@ function assistantMessages(message: Thread['messages'][number]): AgUiMessage[] {
   return [assistant, ...results]
 }
 
-function surfaceContext(thread: Thread): { description: string; value: string }[] {
-  const context: { description: string; value: string }[] = []
-  for (const part of thread.messages.flatMap(message => message.parts)) {
-    if (part.type === 'surface' && Object.keys(part.spec.state).length > 0) {
-      context.push({
-        description: `The state of the surface "${part.surfaceId}"`,
-        value: JSON.stringify(part.spec.state),
-      })
+type SurfaceEntry = { description: string; value: string }
+
+function surfaceEntry(part: MessagePart): SurfaceEntry | undefined {
+  if (part.type !== 'surface' || Object.keys(part.spec.state).length === 0) return undefined
+  return {
+    description: `The state of the surface "${part.surfaceId}"`,
+    value: JSON.stringify(part.spec.state),
+  }
+}
+
+// The loops use `for...of`, so the messages and the parts can be any iterable.
+function surfaceContext(thread: Thread): SurfaceEntry[] {
+  const context: SurfaceEntry[] = []
+  for (const message of thread.messages) {
+    for (const part of message.parts) {
+      const entry = surfaceEntry(part)
+      if (entry) context.push(entry)
     }
   }
   return context
@@ -109,9 +118,11 @@ function addOptional(input: Record<string, unknown>, thread: Thread, options: Ag
  * data stay out: AG-UI says that a client does not send its activities back.
  */
 export function toAgUiInput(thread: Thread, options: AgUiInputOptions) {
-  const messages = thread.messages.flatMap(message =>
-    message.role === 'user' ? [userMessage(message)] : assistantMessages(message),
-  )
+  const messages: AgUiMessage[] = []
+  for (const message of thread.messages) {
+    if (message.role === 'user') messages.push(userMessage(message))
+    else messages.push(...assistantMessages(message))
+  }
   const input: Record<string, unknown> = {
     threadId: options.threadId,
     runId: options.runId,

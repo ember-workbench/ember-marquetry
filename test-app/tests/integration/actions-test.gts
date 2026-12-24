@@ -1,16 +1,19 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'test-app/tests/helpers'
 import { render } from '@ember/test-helpers'
+import Component from '@glimmer/component'
 import { on } from '@ember/modifier'
 import { a11yAudit } from 'ember-a11y-testing/test-support'
 import type { TOC } from '@ember/component/template-only'
-import type { ActionCall, Spec } from '@ember-marquetry/core'
+import type { ActionCall, PropsOf, Spec } from '@ember-marquetry/core'
 import {
+  defineRegistry,
   Render,
   type ActionContext,
   type ActionEvent,
   type ConfirmSignature,
   type MarquetryError,
+  type MarquetryComponentSignature,
 } from '@ember-marquetry/ember'
 import { ConfirmHarness, RenderHarness } from '@ember-marquetry/test-support'
 import { catalog, makeSpec } from '../fixtures/catalog'
@@ -51,6 +54,38 @@ class Log {
 }
 
 const markDone: ActionCall = { action: 'state.set', params: { path: '/count', value: 99 } }
+
+/** What the promise of the last `emit` of a probe button gave: its rejection, if any. */
+const emitted: { outcome?: Promise<unknown> } = {}
+
+class ProbeButton extends Component<
+  MarquetryComponentSignature<PropsOf<typeof catalog, 'Button'>>
+> {
+  press = () => {
+    emitted.outcome = this.args.emit('press').then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+  }
+
+  <template>
+    <button type="button" {{on "click" this.press}} ...attributes>{{@props.label}}</button>
+  </template>
+}
+
+const ProbeText: TOC<MarquetryComponentSignature<PropsOf<typeof catalog, 'Text'>>> = <template>
+  <span ...attributes>{{@props.text}}</span>
+</template>
+
+const ProbeStack: TOC<MarquetryComponentSignature<PropsOf<typeof catalog, 'Stack'>>> = <template>
+  <div ...attributes>{{yield}}</div>
+</template>
+
+const probeRegistry = defineRegistry(catalog.pick(['Text', 'Stack', 'Button']), {
+  Text: ProbeText,
+  Stack: ProbeStack,
+  Button: ProbeButton,
+})
 
 module('Integration | Render | actions', function (hooks) {
   setupRenderingTest(hooks)
@@ -221,6 +256,50 @@ module('Integration | Render | actions', function (hooks) {
     )
     await new RenderHarness().text('out').should.equal('count=0 log=[]')
     await a11yAudit()
+  })
+
+  test('the promise of @emit waits for an async @onError and rejects with it', async function (assert) {
+    const failures: [string, ActionCall[]][] = [
+      ['state-failed', [{ action: 'state.set', params: { value: 1 } }]],
+      ['invalid-params', [{ action: 'save', params: { name: 5 } }]],
+      ['unknown-action', [{ action: 'eval' }]],
+      ['missing-handler', [{ action: 'ping' }]],
+      ['action-failed', [{ action: 'save', params: { name: 'Ada' } }]],
+    ]
+    for (const [code, calls] of failures) {
+      const spec = buttonSpec(calls)
+      const late = new Error(`late ${code}`)
+      let reported = false
+      const onError = async () => {
+        await new Promise(resolve => setTimeout(resolve, 20))
+        reported = true
+        throw late
+      }
+      const actions: Record<string, (params: unknown, context: ActionContext) => unknown> = {}
+      if (code === 'action-failed' || code === 'invalid-params' || code === 'unknown-action') {
+        actions.save = () => {
+          throw new Error('No')
+        }
+        actions.eval = () => undefined
+      }
+      await render(
+        <template>
+          <Render
+            @spec={{spec}}
+            @catalog={{catalog}}
+            @registry={{probeRegistry}}
+            @actions={{actions}}
+            @onError={{onError}}
+          />
+        </template>,
+      )
+      emitted.outcome = undefined
+      await new RenderHarness().press('button')
+
+      const rejection = await emitted.outcome
+      assert.true(reported, `${code}: emit waits for @onError`)
+      assert.strictEqual(rejection, late, `${code}: emit rejects with the rejection of @onError`)
+    }
   })
 
   test('params that are not valid, and an action outside the catalog, do not run', async function (assert) {

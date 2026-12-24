@@ -202,7 +202,7 @@ function initialize(core: HostCore, params: Params) {
   }
 }
 
-async function openLink({ options }: HostCore, params: Params) {
+function openLink({ options }: HostCore, params: Params) {
   if (typeof params.url !== 'string') throw new RpcError(INVALID_PARAMS, 'url must be a string')
   const protocol = URL.canParse(params.url) ? new URL(params.url).protocol : undefined
   if (protocol === undefined) throw new RpcError(INVALID_PARAMS, 'url is not a URL')
@@ -210,29 +210,26 @@ async function openLink({ options }: HostCore, params: Params) {
   if (protocol !== 'https:' && protocol !== 'http:') {
     throw new RpcError(DENIED, 'The host opens only http and https links')
   }
-  await options.onOpenLink(params.url)
-  return {}
+  return options.onOpenLink(params.url)
 }
 
-async function sendMessage({ options }: HostCore, params: Params) {
+function sendMessage({ options }: HostCore, params: Params) {
   if (!options.onMessage) throw new RpcError(DENIED, 'The host does not accept messages')
-  await options.onMessage(params)
-  return {}
+  return options.onMessage(params)
 }
 
-async function updateModelContext({ options }: HostCore, params: Params) {
+function updateModelContext({ options }: HostCore, params: Params) {
   if (!options.onUpdateModelContext)
     throw new RpcError(DENIED, 'The host does not accept model context')
-  await options.onUpdateModelContext(params)
-  return {}
+  return options.onUpdateModelContext(params)
 }
 
 function requestDisplayMode(core: HostCore, params: Params) {
   const mode = params.mode as DisplayMode
   const hostModes = core.context.availableDisplayModes ?? ['inline']
-  const { onDisplayMode } = core.options
-  if (onDisplayMode && hostModes.includes(mode) && core.appModes.includes(mode)) {
-    core.context = { ...core.context, displayMode: onDisplayMode(mode) }
+  const { options } = core
+  if (options.onDisplayMode && hostModes.includes(mode) && core.appModes.includes(mode)) {
+    core.context = { ...core.context, displayMode: options.onDisplayMode(mode) }
   }
   return { mode: core.context.displayMode ?? 'inline' }
 }
@@ -265,11 +262,18 @@ const REQUEST_HANDLERS: Record<string, (core: HostCore, params: Params) => unkno
   'resources/read': readResource,
 }
 
+/** These handlers give the call of the host. The reply waits for it and has an empty result. */
+const WAITS_FOR_HOST = new Set(['ui/open-link', 'ui/message', 'ui/update-model-context'])
+
 async function answer(core: HostCore, method: string, params: Params): Promise<unknown> {
   if (!Object.hasOwn(REQUEST_HANDLERS, method)) {
     throw new RpcError(NOT_FOUND, `The host does not know the method "${method}"`)
   }
-  return REQUEST_HANDLERS[method]!(core, params)
+  const result = REQUEST_HANDLERS[method]!(core, params)
+  // One await here, as before the split: a promise that answer returns adds more ticks.
+  if (!WAITS_FOR_HOST.has(method)) return result
+  await result
+  return {}
 }
 
 function clamp(value: number, fixed?: number, max?: number) {
