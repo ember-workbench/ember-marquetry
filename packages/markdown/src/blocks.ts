@@ -265,7 +265,13 @@ function stepItem(
     state.item.push(current.slice(state.content))
   } else {
     const sibling = listMarker(current)
-    if (sibling && sibling.kind === marker.kind && sibling.indent < state.content) return 'sibling'
+    if (
+      sibling &&
+      !RULE.test(current) &&
+      sibling.kind === marker.kind &&
+      sibling.indent < state.content
+    )
+      return 'sibling'
     // A line that cannot end a paragraph continues the paragraph of the item.
     if (!(state.previousText && !interrupts(current))) return 'stop'
     state.item.push(current.trim())

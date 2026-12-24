@@ -247,3 +247,16 @@ describe('deep nesting', () => {
     expect(depth).toBeLessThan(40)
   })
 })
+
+describe('a rule between the items of a list', () => {
+  it('ends the list, also when its first character is the marker of the list', () => {
+    const items = (value: string): Block => ({
+      type: 'list',
+      ordered: false,
+      tight: true,
+      items: [[para(value)]],
+    })
+    expect(parseMarkdown('* a\n* * *\n* b')).toEqual([items('a'), { type: 'rule' }, items('b')])
+    expect(parseMarkdown('- a\n- - -\n- b')).toEqual([items('a'), { type: 'rule' }, items('b')])
+  })
+})
