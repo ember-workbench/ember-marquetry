@@ -571,4 +571,28 @@ describe('a value that the converter leaves out', () => {
     expect(spec.elements.root!.children).toEqual(['p'])
     expect(issues).toEqual(['root: the children are not applied, because "tabs" is there'])
   })
+
+  it('reports each other kind in one message', () => {
+    const converter = createA2uiConverter()
+    const { issues } = converter.push({ ...create, updateDataModel: { surfaceId: 's', value: {} } })
+    expect(issues).toEqual([
+      '"updateDataModel" is not applied: the message has "createSurface" too',
+    ])
+  })
+
+  it('reports a key that a message of its kind does not use', () => {
+    const converter = createA2uiConverter()
+    converter.push(create)
+    const issuesOf = (kind: string, body: object) =>
+      converter.push({ version: V, [kind]: { surfaceId: 's', ...body } }).issues
+    expect(issuesOf('updateDataModel', { path: '/a', value: 1, contents: [] })).toEqual([
+      'updateDataModel: "contents" is not applied',
+    ])
+    expect(issuesOf('updateComponents', { components: [], root: 'a' })).toEqual([
+      'updateComponents: "root" is not applied',
+    ])
+    expect(issuesOf('deleteSurface', { reason: 'x' })).toEqual([
+      'deleteSurface: "reason" is not applied',
+    ])
+  })
 })

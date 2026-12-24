@@ -368,6 +368,15 @@ function dataOps(spec: Spec, body: Json, issues: string[]): PatchOp[] {
 
 const MESSAGE_KEYS = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface']
 
+/** Reports each key of the body of a message that the converter does not read. */
+function reportKeys(kind: string, body: Json, known: string[], issues: string[]) {
+  for (const key of Object.keys(body)) {
+    if (key !== 'surfaceId' && !known.includes(key)) {
+      issues.push(`${kind}: "${key}" is not applied`)
+    }
+  }
+}
+
 /** Finds the kind of a message and its body. Reports a message that has none. */
 function parseMessage(
   message: Json,
@@ -382,6 +391,11 @@ function parseMessage(
     issues.push('The message is not an A2UI v0.9 server message with a surfaceId')
     return undefined
   }
+  for (const other of MESSAGE_KEYS) {
+    if (other !== key && message[other] !== undefined) {
+      issues.push(`"${other}" is not applied: the message has "${key}" too`)
+    }
+  }
   return { key, body, surfaceId: body.surfaceId }
 }
 
@@ -392,11 +406,7 @@ function createSurface(surfaces: Map<string, Spec>, ctx: Context, body: Json): A
     return { surfaceId, ops: [], issues }
   }
   // The converter makes a spec only. A theme and the data model of client messages are for the app.
-  for (const key of Object.keys(body)) {
-    if (key !== 'surfaceId' && key !== 'catalogId') {
-      issues.push(`createSurface: "${key}" is not applied`)
-    }
-  }
+  reportKeys('createSurface', body, ['catalogId'], issues)
   const spec: Spec = { root: 'root', elements: {}, state: {} }
   surfaces.set(surfaceId, spec)
   return { surfaceId, ops: [{ op: 'replace', path: '', value: spec }], issues }
@@ -442,9 +452,12 @@ export function createA2uiConverter(): A2uiConverter {
       return { surfaceId, ops: [], issues }
     }
     if (key === 'deleteSurface') {
+      reportKeys(key, body, [], issues)
       surfaces.delete(surfaceId)
       return { surfaceId, ops: [], deleted: true, issues }
     }
+    const known = key === 'updateComponents' ? ['components'] : ['path', 'value']
+    reportKeys(key, body, known, issues)
     const ops =
       key === 'updateComponents'
         ? componentOps({ surfaceId, issues }, body.components)
