@@ -159,6 +159,42 @@ describe('compileJsonSchema', () => {
     ])
   })
 
+  it('reports a type that it does not know, and does not check it', () => {
+    const { validator, issues } = compileJsonSchema({
+      type: 'object',
+      properties: { a: { type: 'text' }, b: { type: ['toString', 'number'] }, c: { type: [] } },
+    })
+    expect(issues).toEqual([
+      'The type "text" at a is not supported',
+      'The type "toString" at b is not supported',
+    ])
+    expect(validator['~standard'].validate({ a: 'x', b: 1, c: 1 })).toEqual({
+      value: { a: 'x', b: 1, c: 1 },
+    })
+    // The list has a type that the validator does not know, so no value is wrong for sure.
+    expect(validator['~standard'].validate({ b: 'x' })).toEqual({ value: { b: 'x' } })
+  })
+
+  it('does not check a list of types in which it does not know one', () => {
+    const { validator, issues } = compileJsonSchema({
+      type: 'object',
+      properties: { name: { type: ['text', 'null'] }, age: { type: ['number', 'null'] } },
+    })
+    expect(issues).toEqual(['The type "text" at name is not supported'])
+    expect(validator['~standard'].validate({ name: 'Ada' })).toEqual({ value: { name: 'Ada' } })
+    expect(validator['~standard'].validate({ age: 'x' })).toEqual({
+      issues: [{ message: 'Use a number', path: ['age'] }],
+    })
+  })
+
+  it('reports a format with the name of an inherited property', () => {
+    for (const format of ['constructor', 'hasOwnProperty', '__defineGetter__', '__proto__']) {
+      const { validator, issues } = compileJsonSchema({ type: 'string', format })
+      expect(issues).toEqual([`The format "${format}" at the root is not supported`])
+      expect(validator['~standard'].validate('x')).toEqual({ value: 'x' })
+    }
+  })
+
   it('reports a schema that is not an object, and accepts each value', () => {
     const { validator, issues } = compileJsonSchema('nope')
     expect(issues).toEqual(['The schema is not an object'])

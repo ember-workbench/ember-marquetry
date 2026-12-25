@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { defineCatalog, mergeCatalogs, type Spec } from '../src/index'
+import { compileSpec, defineCatalog, mergeCatalogs, type Spec } from '../src/index'
 
 /** The shape of `catalog.jsonSchema()` that these tests read. */
 interface SpecSchema {
@@ -140,6 +140,26 @@ describe('catalog.validate', () => {
     expect(issues).toMatchObject([
       { code: 'missing-child', elementId: 'root', path: ['children', 0] },
     ])
+  })
+
+  it('reports a child with the name of an inherited property', () => {
+    for (const id of ['__proto__', 'constructor']) {
+      const bad = spec({ root: { type: 'Stack', children: [id] } })
+      expect(catalog.validate(bad)).toMatchObject([{ code: 'missing-child', elementId: 'root' }])
+      expect(catalog.repair(bad).spec.elements.root!.children).toEqual([])
+      expect(catalog.validate(spec({}, id))).toMatchObject([{ code: 'no-root' }])
+    }
+  })
+
+  it('keeps the prop __proto__ as a key in a repair, and does not set a prototype', () => {
+    const loose = defineCatalog({
+      components: { Text: { description: 'x', props: z.looseObject({ size: z.number() }) } },
+    })
+    const props = JSON.parse('{"size":"5","__proto__":{"text":"x"}}') as Record<string, unknown>
+    const fixed = loose.repair(spec({ root: { type: 'Text', props } })).spec.elements.root!.props!
+    expect(fixed.size).toBe(5)
+    expect(Object.getPrototypeOf(fixed)).toBe(Object.prototype)
+    expect(Object.keys(fixed)).toEqual(['size', '__proto__'])
   })
 
   it('does not report a child that does not exist while the stream is open', () => {
@@ -533,6 +553,25 @@ describe('catalog.prompt', () => {
 
   it('adds the rules of the caller', () => {
     expect(prompt).toContain('- Use at most 20 elements.')
+  })
+
+  it('gives an example with no children when no component accepts them', () => {
+    const example = (prompt: string) =>
+      compileSpec(
+        prompt
+          .split('\n')
+          .filter(row => row.startsWith('{"op"'))
+          .join('\n'),
+      ).spec
+    const leaves = defineCatalog({
+      components: { Text: { description: 'x', props: z.object({}) } },
+    })
+    expect(example(leaves.prompt()).elements).toEqual({ main: { type: 'Text', props: {} } })
+    expect(leaves.validate(example(leaves.prompt()))).toEqual([])
+    expect(example(catalog.prompt()).elements).toEqual({
+      main: { type: 'Stack', props: {}, children: ['first'] },
+      first: { type: 'Text', props: {} },
+    })
   })
 
   it('gives an example that the catalog accepts', () => {

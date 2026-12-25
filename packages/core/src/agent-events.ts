@@ -28,18 +28,23 @@ export type AgentEventType = AgentEvent['type']
 export type StreamItem =
   { kind: 'value'; value: unknown } | { kind: 'done' } | { kind: 'error'; message: string }
 
-/**
- * Reads one item of a transport stream: an object, a JSON string, or a Server-Sent Event with
- * JSON in its `data`. The text `[DONE]` ends the stream.
- */
-export function decodeStreamItem(item: unknown): StreamItem {
-  const isSse =
+/** True for a Server-Sent Event: an object with text in `data` and `event`, and no `type`. */
+function isSseEvent(item: unknown): item is { data: string; event: string } {
+  return (
     typeof item === 'object' &&
     item !== null &&
     typeof (item as { data?: unknown }).data === 'string' &&
     typeof (item as { event?: unknown }).event === 'string' &&
     !('type' in item)
-  const text = isSse ? (item as { data: string }).data : item
+  )
+}
+
+/**
+ * Reads one item of a transport stream: an object, a JSON string, or a Server-Sent Event with
+ * JSON in its `data`. The text `[DONE]` ends the stream.
+ */
+export function decodeStreamItem(item: unknown): StreamItem {
+  const text = isSseEvent(item) ? item.data : item
   if (typeof text !== 'string') return { kind: 'value', value: item }
   if (text.trim() === '[DONE]') return { kind: 'done' }
   try {

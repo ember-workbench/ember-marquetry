@@ -78,6 +78,16 @@ describe('applyPatch', () => {
     expect(() => applyPatch({}, { op: 'add', path: '/constructor', value: 1 })).toThrow(PatchError)
   })
 
+  it('fails on an add, a replace or a test with no value', () => {
+    for (const op of ['add', 'replace', 'test'] as const) {
+      expect(() => applyPatch({ a: 1 }, { op, path: '/a' } as never)).toThrow(
+        new PatchError('The operation has no "value"'),
+      )
+      expect(() => applyPatch({}, { op, path: 'a' } as never)).toThrow(/JSON pointer/)
+    }
+    expect(applyPatch({ a: 1 }, { op: 'replace', path: '/a', value: undefined })).toEqual({})
+  })
+
   it('fails on an operation that it does not know', () => {
     // @ts-expect-error an operation outside RFC 6902
     expect(() => applyPatch({}, { op: 'explode', path: '/a' })).toThrow(PatchError)

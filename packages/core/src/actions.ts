@@ -38,6 +38,13 @@ function statePath(call: ActionCall, scope: Scope): string {
   return path
 }
 
+/** Adds to the end of a list. A value that is not a list becomes a list with one item. */
+function pushPatch(path: string, current: unknown, value: unknown): PatchOp {
+  return Array.isArray(current)
+    ? { op: 'add', path: `${path}/-`, value }
+    : { op: 'replace', path, value: [value] }
+}
+
 /**
  * The patches that a state action makes. The paths are relative to the state object. `path`
  * is a JSON pointer, or a `$bind` or `$bindItem` expression.
@@ -54,9 +61,7 @@ export function stateActionPatches(call: ActionCall, scope: Scope): PatchOp[] {
     case 'state.toggle':
       return [{ op: 'replace', path, value: !current }]
     case 'state.push':
-      return Array.isArray(current)
-        ? [{ op: 'add', path: `${path}/-`, value }]
-        : [{ op: 'replace', path, value: [value] }]
+      return [pushPatch(path, current, value)]
     case 'state.remove':
       return current === undefined ? [] : [{ op: 'remove', path }]
   }

@@ -1,13 +1,19 @@
 import type { ComponentDefinition, Issue, Repair, ValidateOptions } from './catalog'
 import { repairResolved, type CatalogLookup } from './catalog-repair'
 import { containsExpression, resolveProps, type Scope } from './expressions'
-import { getAt, isPlainObject, joinPointer } from './pointer'
+import { getAt, isPlainObject, joinPointer, setOwn } from './pointer'
 import { actionCalls, childRefs, type ActionCall, type Spec, type SpecElement } from './spec'
 
 interface VisitContext {
   scope: Scope
   skipProps: boolean
   ancestors: ReadonlySet<string>
+}
+
+/** The element with an id. A name that each object inherits, such as `__proto__`, has none. */
+function elementOf(spec: Spec, id: string): SpecElement | undefined {
+  const element: unknown = Object.hasOwn(spec.elements, id) ? spec.elements[id] : undefined
+  return isPlainObject(element) ? (element as unknown as SpecElement) : undefined
 }
 
 /** The scope for the children of an element, and whether their props are skipped. */
@@ -44,15 +50,15 @@ function walk(
 ) {
   const seen = new Set<string>()
   const step = (id: string, context: VisitContext) => {
-    const element = spec.elements[id]
-    if (!isPlainObject(element) || seen.has(id)) return
+    const element = elementOf(spec, id)
+    if (!element || seen.has(id)) return
     seen.add(id)
-    visit(id, element as SpecElement, context)
+    visit(id, element, context)
     if (!lookup.component(element.type)) return
 
-    const child = childContext(spec, element as SpecElement, context)
+    const child = childContext(spec, element, context)
     const ancestors = new Set(context.ancestors).add(id)
-    for (const ref of childRefs(element as SpecElement)) {
+    for (const ref of childRefs(element)) {
       if (!ancestors.has(ref.id)) step(ref.id, { ...child, ancestors })
     }
   }
@@ -106,7 +112,7 @@ function refIssues({ check, id, element, context }: Subject): Issue[] {
         path: ref.path,
         message: `"${ref.id}" contains this element`,
       })
-    } else if (!isPlainObject(check.spec.elements[ref.id]) && !check.partial) {
+    } else if (!elementOf(check.spec, ref.id) && !check.partial) {
       issues.push({
         code: 'missing-child',
         elementId: id,
@@ -176,7 +182,7 @@ export function validateSpec(
   spec: Spec,
   { partial = false }: ValidateOptions = {},
 ): Issue[] {
-  if (spec.root === null || !isPlainObject(spec.elements[spec.root])) {
+  if (spec.root === null || !elementOf(spec, spec.root)) {
     if (partial) return []
     return [{ code: 'no-root', path: ['root'], message: 'The spec has no root element' }]
   }
@@ -200,7 +206,7 @@ interface ElementRepair {
 
 function keepChild(ctx: ElementRepair, child: string): boolean {
   const cyclic = child === ctx.id || ctx.context.ancestors.has(child)
-  const missing = !isPlainObject(ctx.spec.elements[child]) && !ctx.partial
+  const missing = !elementOf(ctx.spec, child) && !ctx.partial
   if (cyclic || missing) {
     ctx.repairs.push({ kind: 'removed-child', elementId: ctx.id, child })
   }
@@ -222,18 +228,26 @@ function repairChildren(
   return children.length !== element.children.length ? { children } : undefined
 }
 
+/** The ids of one slot that stay, or nothing when the component does not have the slot. */
+function repairSlot(ctx: ElementRepair, slot: string, ids: unknown): string[] | undefined {
+  if (!ctx.def.slots?.includes(slot)) {
+    ctx.repairs.push({ kind: 'removed-slot', elementId: ctx.id, slot })
+    return undefined
+  }
+  return Array.isArray(ids) ? ids.filter(child => keepChild(ctx, child)) : []
+}
+
+const isSameSize = (kept: string[] | undefined, ids: unknown): boolean =>
+  Array.isArray(ids) && kept?.length === ids.length
+
 function repairSlots(ctx: ElementRepair, element: SpecElement): Partial<SpecElement> | undefined {
   if (!isPlainObject(element.slots)) return undefined
   const slots: Record<string, string[]> = {}
   let changed = false
   for (const [slot, ids] of Object.entries(element.slots)) {
-    if (!ctx.def.slots?.includes(slot)) {
-      ctx.repairs.push({ kind: 'removed-slot', elementId: ctx.id, slot })
-      changed = true
-      continue
-    }
-    slots[slot] = Array.isArray(ids) ? ids.filter(child => keepChild(ctx, child)) : []
-    if (!Array.isArray(ids) || slots[slot].length !== ids.length) changed = true
+    const kept = repairSlot(ctx, slot, ids)
+    if (kept) slots[slot] = kept
+    if (!isSameSize(kept, ids)) changed = true
   }
   return changed ? { slots } : undefined
 }
@@ -253,6 +267,18 @@ function keepKnownCalls(ctx: ElementRepair, event: string, calls: ActionCall[]):
   })
 }
 
+/** The calls of one event that stay: the same value when each one stays, or nothing. */
+function repairCalls(
+  ctx: ElementRepair,
+  event: string,
+  value: ActionCall | ActionCall[],
+): ActionCall | ActionCall[] | undefined {
+  const calls = actionCalls(value)
+  const kept = keepKnownCalls(ctx, event, calls)
+  if (kept.length === calls.length) return value
+  return Array.isArray(value) && kept.length > 0 ? kept : undefined
+}
+
 function repairEvents(ctx: ElementRepair, element: SpecElement): Partial<SpecElement> | undefined {
   if (!isPlainObject(element.on)) return undefined
   const on: Record<string, ActionCall | ActionCall[]> = {}
@@ -263,14 +289,9 @@ function repairEvents(ctx: ElementRepair, element: SpecElement): Partial<SpecEle
       changed = true
       continue
     }
-    const calls = actionCalls(value)
-    const kept = keepKnownCalls(ctx, event, calls)
-    if (kept.length === calls.length) {
-      on[event] = value
-      continue
-    }
-    changed = true
-    if (kept.length > 0) on[event] = Array.isArray(value) ? kept : kept[0]!
+    const kept = repairCalls(ctx, event, value)
+    if (kept !== value) changed = true
+    if (kept !== undefined || kept === value) on[event] = kept as ActionCall | ActionCall[]
   }
   return changed ? { on } : undefined
 }
@@ -291,7 +312,7 @@ function repairElementProps(
   if (fixed.repairs.length === 0) return undefined
   const props: Record<string, unknown> = {}
   for (const key of Object.keys(fixed.props)) {
-    props[key] = locked.has(key) ? raw[key] : fixed.props[key]
+    setOwn(props, key, locked.has(key) ? raw[key] : fixed.props[key])
   }
   for (const item of fixed.repairs) ctx.repairs.push({ ...item, elementId: ctx.id })
   return { props }

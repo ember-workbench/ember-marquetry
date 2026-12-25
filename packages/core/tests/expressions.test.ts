@@ -68,6 +68,17 @@ describe('resolve', () => {
     expect(isExpression('x')).toBe(false)
   })
 
+  it('keeps the key __proto__ as a key, and does not set a prototype', () => {
+    const value = JSON.parse('{"a":{"__proto__":{"b":{"$state":"/user/name"}}}}')
+    const out = resolve(value, scope) as { a: object }
+    expect(Object.getPrototypeOf(out.a)).toBe(Object.prototype)
+    expect(JSON.stringify(out)).toBe('{"a":{"__proto__":{"b":"Ada"}}}')
+    const { props, bindings } = resolveProps(JSON.parse('{"__proto__":{"$bind":"/user"}}'), scope)
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype)
+    expect(Object.keys(props)).toEqual(['__proto__'])
+    expect(Object.keys(bindings)).toEqual(['__proto__'])
+  })
+
   it('treats an object with an unknown $ key as a literal', () => {
     expect(resolve({ $unknown: 1 }, scope)).toEqual({ $unknown: 1 })
   })

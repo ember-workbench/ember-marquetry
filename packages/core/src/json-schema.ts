@@ -155,9 +155,10 @@ const TYPE_TESTS: Record<string, (value: unknown) => boolean> = {
   null: value => value === null,
 }
 
-function typeMatches(type: string, value: unknown): boolean {
-  return Object.hasOwn(TYPE_TESTS, type) && TYPE_TESTS[type]!(value)
-}
+const isKnownType = (type: string) => Object.hasOwn(TYPE_TESTS, type)
+
+const formatTest = (format: string) =>
+  Object.hasOwn(FORMATS, format) ? FORMATS[format] : undefined
 
 const empty = (value: unknown) => value === undefined || value === null || value === ''
 
@@ -172,7 +173,7 @@ type Node = Record<string, unknown>
 
 const where = (path: Path) => (path.length === 0 ? 'the root' : path.join('.'))
 
-function reportUnsupported(node: Node, path: Path, issues: string[]) {
+function reportKeywords(node: Node, path: Path, issues: string[]) {
   for (const key of Object.keys(node)) {
     if (SUPPORTED.has(key) || ANNOTATIONS.has(key)) continue
     issues.push(
@@ -181,19 +182,32 @@ function reportUnsupported(node: Node, path: Path, issues: string[]) {
         : `"${key}" at ${where(path)} is not supported`,
     )
   }
-  if (typeof node.format === 'string' && !FORMATS[node.format]) {
+}
+
+function reportUnsupported(node: Node, path: Path, issues: string[]) {
+  reportKeywords(node, path, issues)
+  if (typeof node.format === 'string' && !formatTest(node.format)) {
     issues.push(`The format "${node.format}" at ${where(path)} is not supported`)
+  }
+  for (const type of typesOf(node)) {
+    if (!isKnownType(type)) issues.push(`The type "${type}" at ${where(path)} is not supported`)
   }
 }
 
+/** The types of a node, as text. */
+function typesOf({ type }: Node): string[] {
+  if (Array.isArray(type)) return type.map(String)
+  return typeof type === 'string' ? [type] : []
+}
+
 function typeChecks(node: Node, { messages }: Context): Check[] {
-  const types =
-    typeof node.type === 'string' ? [node.type] : Array.isArray(node.type) ? node.type : undefined
-  if (!types) return []
+  const types = typesOf(node)
+  // A type that is not known can permit each value, so a list with one has no check.
+  if (types.length === 0 || !types.every(isKnownType)) return []
   return [
     (value, at, out) => {
-      if (!types.some(type => typeMatches(String(type), value))) {
-        out.push({ message: messages.type(String(types[0])), path: at })
+      if (!types.some(type => TYPE_TESTS[type]!(value))) {
+        out.push({ message: messages.type(types[0]!), path: at })
       }
     },
   ]
@@ -279,9 +293,9 @@ function limitChecks(node: Node, rules: LimitRule[], { messages }: Context): Che
 }
 
 function formatChecks(node: Node, { messages }: Context): Check[] {
-  if (typeof node.format !== 'string' || !FORMATS[node.format]) return []
-  const format = node.format
-  const test = FORMATS[format]!
+  const { format } = node
+  const test = typeof format === 'string' ? formatTest(format) : undefined
+  if (typeof format !== 'string' || !test) return []
   return [
     (value, at, out) => {
       if (typeof value === 'string' && !test(value))
@@ -366,11 +380,12 @@ function checkObject(rules: ObjectRules): Check {
   }
 }
 
+const requiredKeys = ({ required }: Node): string[] =>
+  Array.isArray(required) ? required.filter(key => typeof key === 'string') : []
+
 function propertyChecks(node: Node, { path, depth }: Place, context: Context): Check[] {
   const properties = isObject(node.properties) ? node.properties : {}
-  const required = Array.isArray(node.required)
-    ? node.required.filter(key => typeof key === 'string')
-    : []
+  const required = requiredKeys(node)
   const children = Object.entries(properties).map(
     ([key, child]) => [key, compileNode(child, [...path, key], depth + 1, context)] as const,
   )

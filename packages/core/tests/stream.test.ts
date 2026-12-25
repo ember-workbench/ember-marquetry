@@ -113,6 +113,18 @@ describe('createSpecStream', () => {
     expect(s.push('{"op":"add","pa')).toEqual([])
   })
 
+  it('in mixed mode, drops a fence around patches, and keeps a code block with its blank lines', () => {
+    const patch = line({ op: 'add', path: '/root', value: 'a' })
+    const text = (input: string) => compileSpec(input, { mixed: true })
+    expect(text('```jsonl\n\n' + patch + '\n```\nDone.\n')).toMatchObject({
+      spec: { root: 'a' },
+      errors: [],
+      text: 'Done.\n',
+    })
+    expect(text('```js\n\nlet a\n\nlet b\n```\n').text).toBe('```js\n\nlet a\n\nlet b\n```\n')
+    expect(text('```\n\n').text).toBe('```\n\n')
+  })
+
   it('starts from a spec that the caller gives', () => {
     const s = createSpecStream({ spec: { root: 'a', elements: {}, state: { n: 1 } } })
     s.push(line({ op: 'replace', path: '/state/n', value: 2 }))

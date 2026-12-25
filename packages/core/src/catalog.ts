@@ -176,6 +176,15 @@ function runSchema(schema: StandardSchema, value: unknown, code: IssueCode): Pro
   return { ok: true, props: (result.value ?? {}) as Record<string, unknown> }
 }
 
+function notInCatalog(code: IssueCode, name: string): PropsResult {
+  return { ok: false, issues: [{ code, path: [], message: `"${name}" is not in the catalog` }] }
+}
+
+/** Props or params that no schema checks. */
+function unchecked(value: unknown): PropsResult {
+  return { ok: true, props: (value ?? {}) as Record<string, unknown> }
+}
+
 /**
  * Defines what a model can render and what it can do: the components, with a schema for the
  * props of each one, and the actions.
@@ -202,25 +211,15 @@ export function defineCatalog<
 
   function validateProps(type: string, props: unknown): PropsResult {
     const def = component(type)
-    if (!def) {
-      return {
-        ok: false,
-        issues: [{ code: 'unknown-type', path: [], message: `"${type}" is not in the catalog` }],
-      }
-    }
+    if (!def) return notInCatalog('unknown-type', type)
     return runSchema(def.props, props ?? {}, 'invalid-props')
   }
 
   function validateAction(name: string, params: unknown): PropsResult {
-    if (isStateAction(name)) return { ok: true, props: (params ?? {}) as Record<string, unknown> }
+    if (isStateAction(name)) return unchecked(params)
     const def = Object.hasOwn(actions, name) ? actions[name] : undefined
-    if (!def) {
-      return {
-        ok: false,
-        issues: [{ code: 'unknown-action', path: [], message: `"${name}" is not in the catalog` }],
-      }
-    }
-    if (!def.params) return { ok: true, props: (params ?? {}) as Record<string, unknown> }
+    if (!def) return notInCatalog('unknown-action', name)
+    if (!def.params) return unchecked(params)
     return runSchema(def.params, params ?? {}, 'invalid-props')
   }
 
