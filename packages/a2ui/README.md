@@ -71,3 +71,8 @@ The converter reports each of these in `issues`, and never drops a value silentl
   model with its client messages, if it wants to.
 - A child id that is not a string, and a tab that is not an object or has no `child`. The
   converter leaves them out.
+- A `child` next to `children`, and `children` next to `tabs`. The converter uses the list, or the
+  tabs.
+- A second kind of message in one message, and a key that it does not read, such as `contents` on
+  `updateDataModel`.
+- The key `__proto__` in a component.

@@ -516,3 +516,101 @@ describe('convertA2ui with an input that is not a list', () => {
     expect(reads).toBe(1)
   })
 })
+
+describe('a value that the converter leaves out', () => {
+  const action = (value: unknown) =>
+    specOf(components({ id: 'root', component: 'Button', action: value }))
+  const root = (component: Record<string, unknown>) =>
+    specOf(components({ id: 'root', component: 'Card', ...component }))
+  const call = { call: 'formatDate', args: {} }
+
+  it('makes no openUrl action when it cannot convert the URL', () => {
+    const { spec, issues } = action({ functionCall: { call: 'openUrl', args: { url: call } } })
+    expect(spec.elements.root!.on).toBeUndefined()
+    expect(issues).toEqual(['root.action.url: the function "formatDate" is not supported'])
+  })
+
+  it('makes an event with no context when it cannot convert the context', () => {
+    const { spec, issues } = action({ event: { name: 'go', context: call } })
+    expect(spec.elements.root!.on!.action).toEqual({
+      action: A2UI_EVENT,
+      params: { name: 'go', surfaceId: 's', sourceComponentId: 'root' },
+    })
+    expect(issues).toEqual(['root.action.context: the function "formatDate" is not supported'])
+  })
+
+  it('makes a tab with no title when it cannot convert the title', () => {
+    const { spec, issues } = root({ tabs: [{ title: call, child: 'a' }] })
+    expect(spec.elements.root!.props).toStrictEqual({ tabs: [{}] })
+    expect(issues).toEqual(['root.tabs[0].title: the function "formatDate" is not supported'])
+  })
+
+  it('reports a context of an event that is not an object', () => {
+    const { spec, issues } = action({ event: { name: 'go', context: 'x' } })
+    expect(spec.elements.root!.on!.action).toMatchObject({ params: { name: 'go' } })
+    expect(issues).toEqual(['root: the context "x" of the action is not an object'])
+  })
+
+  it('reports a child next to a list or a template of children', () => {
+    const list = root({ children: ['a'], child: 'b' })
+    expect(list.spec.elements.root!.children).toEqual(['a'])
+    expect(list.issues).toEqual(['root: "child" is not applied, because "children" is there'])
+    const template = root({ children: { componentId: 'r', path: '/l' }, child: 'b' })
+    expect(template.spec.elements.root!.children).toEqual(['r'])
+    expect(template.issues).toEqual(['root: "child" is not applied, because "children" is there'])
+  })
+
+  it('reports children that are not valid, also when there is a child', () => {
+    const { spec, issues } = root({ children: 5, child: 'b' })
+    expect(spec.elements.root!.children).toEqual(['b'])
+    expect(issues).toEqual(['root: "children" is not a list of ids or a template'])
+  })
+
+  it('reports children that the panels of the tabs replace', () => {
+    const { spec, issues } = root({ children: ['a'], tabs: [{ title: 'T', child: 'p' }] })
+    expect(spec.elements.root!.children).toEqual(['p'])
+    expect(issues).toEqual(['root: the children are not applied, because "tabs" is there'])
+  })
+
+  it('reports each other kind in one message', () => {
+    const converter = createA2uiConverter()
+    const { issues } = converter.push({ ...create, updateDataModel: { surfaceId: 's', value: {} } })
+    expect(issues).toEqual([
+      '"updateDataModel" is not applied: the message has "createSurface" too',
+    ])
+  })
+
+  it('reports a key that a message of its kind does not use', () => {
+    const converter = createA2uiConverter()
+    converter.push(create)
+    const issuesOf = (kind: string, body: object) =>
+      converter.push({ version: V, [kind]: { surfaceId: 's', ...body } }).issues
+    expect(issuesOf('updateDataModel', { path: '/a', value: 1, contents: [] })).toEqual([
+      'updateDataModel: "contents" is not applied',
+    ])
+    expect(issuesOf('updateComponents', { components: [], root: 'a' })).toEqual([
+      'updateComponents: "root" is not applied',
+    ])
+    expect(issuesOf('deleteSurface', { reason: 'x' })).toEqual([
+      'deleteSurface: "reason" is not applied',
+    ])
+  })
+
+  it('reports a key that can change a prototype', () => {
+    const { spec, issues } = specOf(
+      components(
+        JSON.parse(
+          '{"id":"root","component":"Text","__proto__":{"text":"a"},"o":{"__proto__":{"b":1},"c":2}}',
+        ),
+      ),
+    )
+    const props = spec.elements.root!.props!
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype)
+    expect(Object.getPrototypeOf(props.o)).toBe(Object.prototype)
+    expect(props).toEqual({ o: { c: 2 } })
+    expect(issues).toEqual([
+      'root.__proto__: this key is not permitted',
+      'root.o.__proto__: this key is not permitted',
+    ])
+  })
+})
