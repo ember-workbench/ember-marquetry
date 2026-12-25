@@ -1,7 +1,7 @@
 import type { ComponentDefinition, Issue, Repair, ValidateOptions } from './catalog'
 import { repairResolved, type CatalogLookup } from './catalog-repair'
 import { containsExpression, resolveProps, type Scope } from './expressions'
-import { getAt, isPlainObject, joinPointer } from './pointer'
+import { getAt, isPlainObject, joinPointer, setOwn } from './pointer'
 import { actionCalls, childRefs, type ActionCall, type Spec, type SpecElement } from './spec'
 
 interface VisitContext {
@@ -312,7 +312,7 @@ function repairElementProps(
   if (fixed.repairs.length === 0) return undefined
   const props: Record<string, unknown> = {}
   for (const key of Object.keys(fixed.props)) {
-    props[key] = locked.has(key) ? raw[key] : fixed.props[key]
+    setOwn(props, key, locked.has(key) ? raw[key] : fixed.props[key])
   }
   for (const item of fixed.repairs) ctx.repairs.push({ ...item, elementId: ctx.id })
   return { props }

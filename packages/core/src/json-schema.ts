@@ -201,8 +201,9 @@ function typesOf({ type }: Node): string[] {
 }
 
 function typeChecks(node: Node, { messages }: Context): Check[] {
-  const types = typesOf(node).filter(isKnownType)
-  if (types.length === 0) return []
+  const types = typesOf(node)
+  // A type that is not known can permit each value, so a list with one has no check.
+  if (types.length === 0 || !types.every(isKnownType)) return []
   return [
     (value, at, out) => {
       if (!types.some(type => TYPE_TESTS[type]!(value))) {

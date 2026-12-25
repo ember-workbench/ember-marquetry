@@ -171,8 +171,19 @@ describe('compileJsonSchema', () => {
     expect(validator['~standard'].validate({ a: 'x', b: 1, c: 1 })).toEqual({
       value: { a: 'x', b: 1, c: 1 },
     })
-    expect(validator['~standard'].validate({ b: 'x' })).toEqual({
-      issues: [{ message: 'Use a number', path: ['b'] }],
+    // The list has a type that the validator does not know, so no value is wrong for sure.
+    expect(validator['~standard'].validate({ b: 'x' })).toEqual({ value: { b: 'x' } })
+  })
+
+  it('does not check a list of types in which it does not know one', () => {
+    const { validator, issues } = compileJsonSchema({
+      type: 'object',
+      properties: { name: { type: ['text', 'null'] }, age: { type: ['number', 'null'] } },
+    })
+    expect(issues).toEqual(['The type "text" at name is not supported'])
+    expect(validator['~standard'].validate({ name: 'Ada' })).toEqual({ value: { name: 'Ada' } })
+    expect(validator['~standard'].validate({ age: 'x' })).toEqual({
+      issues: [{ message: 'Use a number', path: ['age'] }],
     })
   })
 

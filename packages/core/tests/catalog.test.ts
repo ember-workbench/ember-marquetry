@@ -151,6 +151,17 @@ describe('catalog.validate', () => {
     }
   })
 
+  it('keeps the prop __proto__ as a key in a repair, and does not set a prototype', () => {
+    const loose = defineCatalog({
+      components: { Text: { description: 'x', props: z.looseObject({ size: z.number() }) } },
+    })
+    const props = JSON.parse('{"size":"5","__proto__":{"text":"x"}}') as Record<string, unknown>
+    const fixed = loose.repair(spec({ root: { type: 'Text', props } })).spec.elements.root!.props!
+    expect(fixed.size).toBe(5)
+    expect(Object.getPrototypeOf(fixed)).toBe(Object.prototype)
+    expect(Object.keys(fixed)).toEqual(['size', '__proto__'])
+  })
+
   it('does not report a child that does not exist while the stream is open', () => {
     const issues = catalog.validate(spec({ root: { type: 'Stack', children: ['gone'] } }), {
       partial: true,
