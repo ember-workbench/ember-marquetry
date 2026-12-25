@@ -1,7 +1,7 @@
 import { buildCsp, insertCsp } from './csp'
 import {
   isJsonRpc,
-  isOrigin,
+  isOriginList,
   PERMISSION_FEATURES,
   SANDBOX_PROXY_READY,
   SANDBOX_RESOURCE_READY,
@@ -68,7 +68,7 @@ export function runSandboxProxy(
     throw new Error('The sandbox proxy must run in a frame')
   }
   const origins = config.hostOrigins
-  if (!Array.isArray(origins) || origins.length === 0 || !origins.every(isOrigin)) {
+  if (!isOriginList(origins)) {
     throw new Error(
       'The sandbox proxy needs a list of host origins, for example "https://app.example.com"',
     )
@@ -119,9 +119,12 @@ export function runSandboxProxy(
       createApp(('params' in data && data.params) || {})
       return
     }
-    if (isSandboxMethod(method)) return
+    if (!isSandboxMethod(method) && origin === hostOrigin) toApp(data)
+  }
+
+  function toApp(data: JsonRpcMessage) {
     // The app has an opaque origin, so only "*" reaches it. The target window is fixed.
-    if (app && bridged && origin === hostOrigin) app.contentWindow?.postMessage(data, '*')
+    if (app && bridged) app.contentWindow?.postMessage(data, '*')
   }
 
   function fromApp(data: JsonRpcMessage, method: string | undefined) {
@@ -130,6 +133,9 @@ export function runSandboxProxy(
     if (hostOrigin) win.parent.postMessage(data, hostOrigin)
   }
 
+  const isFromApp = (event: MessageEvent) =>
+    app !== undefined && bridged && event.source === app.contentWindow
+
   function onMessage(event: MessageEvent) {
     const data: unknown = event.data
     if (!isJsonRpc(data)) return
@@ -137,9 +143,7 @@ export function runSandboxProxy(
 
     if (event.source === win.parent && origins.includes(event.origin)) {
       fromHost(data, method, event.origin)
-    } else if (app && bridged && event.source === app.contentWindow) {
-      fromApp(data, method)
-    }
+    } else if (isFromApp(event)) fromApp(data, method)
   }
 
   win.addEventListener('message', onMessage)

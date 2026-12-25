@@ -24,6 +24,11 @@ export function isOrigin(value: unknown): value is string {
   }
 }
 
+/** True for a list of origins with at least one item. */
+export function isOriginList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every(isOrigin)
+}
+
 /** Permission name in `_meta.ui.permissions` to the feature of the iframe `allow` attribute. */
 export const PERMISSION_FEATURES = {
   camera: 'camera',

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { isOrigin } from './shared'
+import { isOriginList } from './shared'
 import type { SandboxProxyConfig } from './proxy'
 
 /**
@@ -14,7 +14,7 @@ export async function createProxyPage(
   script?: string,
 ): Promise<string> {
   const origins = config.hostOrigins
-  if (!Array.isArray(origins) || origins.length === 0 || !origins.every(isOrigin)) {
+  if (!isOriginList(origins)) {
     throw new Error(
       'hostOrigins must be a list of origins, for example ["https://app.example.com"]',
     )

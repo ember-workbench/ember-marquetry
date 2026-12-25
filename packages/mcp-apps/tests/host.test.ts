@@ -208,6 +208,42 @@ describe('createAppHost', () => {
     expect(app.issues.join()).toMatch(/one time/)
   })
 
+  it('sends one end of the tool call: the first result or the first cancel', async () => {
+    const ends = () => methods().filter(m => /tool-(result|cancelled)$/.test(String(m)))
+    const first = await initialize()
+    first.sendToolInput({})
+    first.sendToolResult({ content: [] })
+    first.sendToolResult({ content: [1] })
+    first.sendToolCancelled('late')
+    expect(ends()).toEqual(['ui/notifications/tool-result'])
+
+    frame.posted.length = 0
+    const second = await initialize()
+    second.sendToolInput({})
+    second.sendToolCancelled('stop')
+    second.sendToolResult({ content: [] })
+    second.sendToolCancelled('again')
+    expect(ends()).toEqual(['ui/notifications/tool-cancelled'])
+  })
+
+  it('sends nothing after it stops, and ignores a response that it did not wait for', async () => {
+    const app = await initialize()
+    fromProxy({ jsonrpc: '2.0', id: 'unknown', result: {} })
+    app.dispose()
+    frame.posted.length = 0
+    app.sendToolInput({})
+    app.setContext({ theme: 'dark' })
+    expect(frame.posted).toEqual([])
+    expect(app.context.theme).toBe('dark')
+  })
+
+  it('takes a message with an id that is undefined as a notification', async () => {
+    const onLog = vi.fn()
+    await initialize({ onLog })
+    fromProxy({ jsonrpc: '2.0', id: undefined, method: 'notifications/message', params: [1] })
+    expect(onLog).toHaveBeenCalledWith({})
+  })
+
   it('refuses a tool result before the tool input', async () => {
     const app = await initialize()
     expect(() => app.sendToolResult({ content: [] })).toThrow(/tool input/)
@@ -315,6 +351,15 @@ describe('createAppHost', () => {
       expect(response(4)).toMatchObject({ error: { code: -32000 } })
     })
 
+    it('resources/read gives the URI to the handler', async () => {
+      await initialize({ onReadResource: async uri => ({ contents: [uri] }) })
+      request(2, 'resources/read', { uri: 'ui://x' })
+      request(3, 'resources/read', {})
+      await flush()
+      expect(response(2)).toMatchObject({ result: { contents: ['ui://x'] } })
+      expect(response(3)).toMatchObject({ error: { code: -32602 } })
+    })
+
     it('gives an error response when a handler fails, with no detail from the error', async () => {
       await initialize({
         onCallTool: async () => {
@@ -326,6 +371,22 @@ describe('createAppHost', () => {
       await flush()
       expect(response(2)).toMatchObject({ error: { code: -32000 } })
       expect(JSON.stringify(response(2))).not.toContain('secret')
+    })
+
+    it('gives an error response when the frame cannot copy the result of a handler', async () => {
+      await initialize({
+        onCallTool: async () => ({ content: [() => 'a function'] }),
+        serverTools: [{ name: 't' }],
+      })
+      const post = frame.postMessage.bind(frame)
+      frame.postMessage = (data, targetOrigin) => post(structuredClone(data), targetOrigin)
+      request(2, 'tools/call', { name: 't', arguments: {} })
+      await flush()
+      expect(response(2)).toEqual({
+        jsonrpc: '2.0',
+        id: 2,
+        error: { code: -32000, message: 'The host could not complete the request' },
+      })
     })
 
     it('ui/request-display-mode changes only to a mode that the host and the app both have', async () => {
@@ -439,6 +500,23 @@ describe('createAppHost', () => {
         await vi.advanceTimersByTimeAsync(500)
         await done
         expect(app.state).toBe('closed')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('ends at once when the host stops before the answer', async () => {
+      vi.useFakeTimers()
+      try {
+        const app = host()
+        notify('ui/notifications/initialized')
+        const ended = vi.fn()
+        void app.teardown('closed').then(() => ended('first'))
+        void app.teardown('closed again').then(() => ended('second'))
+        app.dispose()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(ended.mock.calls).toEqual([['first'], ['second']])
+        expect(vi.getTimerCount()).toBe(0)
       } finally {
         vi.useRealTimers()
       }

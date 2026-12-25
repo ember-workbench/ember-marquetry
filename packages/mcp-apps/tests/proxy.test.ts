@@ -127,6 +127,19 @@ describe('runSandboxProxy', () => {
     expect(doc.frames).toHaveLength(1)
   })
 
+  it('sends a message to the app only from the origin that sent the resource', () => {
+    start([HOST, 'https://other.test'])
+    win.receive(resource({ html: 'x' }), HOST, parent)
+    const app = doc.frames[0]!.contentWindow
+    const message = { jsonrpc: '2.0', id: 4, result: {} }
+    win.receive(message, 'https://other.test', parent)
+    win.receive(resource({ html: 'y' }), HOST, parent)
+    win.receive({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-other' }, HOST, parent)
+    expect(app.posted).toEqual([])
+    win.receive(message, HOST, parent)
+    expect(app.data).toEqual([message])
+  })
+
   it('drops messages before the frame exists, and messages that are not JSON-RPC', () => {
     start()
     win.receive({ jsonrpc: '2.0', method: 'ui/notifications/tool-input' }, HOST, parent)
