@@ -384,7 +384,7 @@ module('Integration | chat | McpApp', function (hooks) {
     assert.strictEqual(sent('ui/notifications/tool-input').length, 1)
   })
 
-  test('after a change of the tool, only the new app gets answers, results and permissions', async function (assert) {
+  test('after a change of the tool, only the new app is connected', async function (assert) {
     class Holder {
       @tracked tool: UiTool = weather
       @tracked part: ToolPart = part
@@ -432,7 +432,7 @@ module('Integration | chat | McpApp', function (hooks) {
     echo.echoes.length = 0
     giveMap({ html: '<p>Map</p>' })
     await waitUntil(() => echo.echoes.includes('loaded'))
-    assert.false(app.frame!.hasAttribute('allow'), 'the first approval does not stay')
+    assert.false(app.frame!.hasAttribute('allow'))
 
     send(openLink('https://example.com/map', 9))
     await waitUntil(() => echo.find(e => e.id === 9))
