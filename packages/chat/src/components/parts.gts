@@ -304,6 +304,16 @@ const Part: TOC<{ Args: { part: MessagePart; message: ThreadMessage; chat: ChatC
         {{/let}}
 </template>
 
+/**
+ * The parts with a key. A part keeps its place in a message, so the key is the index. Another tool
+ * call in the same place, in a thread that the owner replaces, gets its own component.
+ */
+const keyed = (parts: MessagePart[]) =>
+  parts.map((part, index) => ({
+    part,
+    key: part.type === 'tool' ? `${index}:${part.toolCallId}` : String(index),
+  }))
+
 /** One message of the thread, with a component for each part. */
 export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContext } }> = <template>
   <Message
@@ -314,8 +324,8 @@ export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContex
     as |m|
   >
     <m.Content>
-      {{#each @message.parts key="@index" as |part|~}}
-        <Part @part={{part}} @message={{@message}} @chat={{@chat}} />
+      {{#each (keyed @message.parts) key="key" as |item|~}}
+        <Part @part={{item.part}} @message={{@message}} @chat={{@chat}} />
       {{~/each}}
     </m.Content>
   </Message>

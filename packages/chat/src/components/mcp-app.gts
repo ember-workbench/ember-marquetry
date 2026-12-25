@@ -108,10 +108,12 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export class McpApp extends Component<McpAppSignature> {
   @tracked error: string | undefined
   @tracked host: AppHost | undefined
-  /** The app that this component shows: the tool, the resource and the proxy page. */
+  /** The app that this component shows: the call, the tool, the resource and the proxy page. */
   #app: string | undefined
-  /** The same host as `host`, for code that must not track it. */
+  /** The host of `#app`, for code that must not track it. Nothing while the app loads. */
   #started: AppHost | undefined
+  /** The host before it, which can still wait for the answer to its teardown. */
+  #old: AppHost | undefined
   #inputSent = false
   #resultSent = false
 
@@ -124,19 +126,23 @@ export class McpApp extends Component<McpAppSignature> {
    * the part runs this again, so it starts again only for another app or another proxy page.
    */
   setup = modifier((frame: HTMLIFrameElement) => {
-    const { tool, proxyUrl } = this.args
-    const app = JSON.stringify([tool.name, uiResourceUri(tool).uri, proxyUrl])
+    const { part, tool, proxyUrl } = this.args
+    const app = JSON.stringify([part.toolCallId, tool.name, uiResourceUri(tool).uri, proxyUrl])
     if (app === this.#app) return
     this.#app = app
     // The host reads and changes tracked state, which a modifier must not do while it runs.
     const old = this.#started
-    if (old) queueMicrotask(() => void old.teardown('closed'))
+    this.#started = undefined
+    if (old) {
+      this.#old = old
+      queueMicrotask(() => void old.teardown('closed'))
+    }
     void waitForPromise(this.#start(frame, app))
   })
 
   /** Sends the tool input and the result to the app, when they are there. */
   sync = modifier((_frame: HTMLIFrameElement, [host, part]: [AppHost | undefined, ToolPart]) => {
-    if (!host || part.status === 'input-streaming') return
+    if (!host || host !== this.#started || part.status === 'input-streaming') return
     if (!this.#inputSent) {
       this.#inputSent = true
       host.sendToolInput(isRecord(part.input) ? part.input : {})
@@ -161,7 +167,7 @@ export class McpApp extends Component<McpAppSignature> {
   }
 
   /** Reads the resource of the tool. On a failure, it sets `error` and gives no resource. */
-  async #loadResource(): Promise<McpAppResource | undefined> {
+  async #loadResource(app: string): Promise<McpAppResource | undefined> {
     const failed = translate(this, messages.appFailed)
     const { uri } = uiResourceUri(this.args.tool)
     if (uri === undefined) {
@@ -171,7 +177,8 @@ export class McpApp extends Component<McpAppSignature> {
     try {
       return await this.args.loadResource(uri)
     } catch (error) {
-      this.error = `${failed}: ${message(error)}`
+      // A late failure of the app before this one is not an error of this one.
+      if (app === this.#app) this.error = `${failed}: ${message(error)}`
       return undefined
     }
   }
@@ -202,7 +209,7 @@ export class McpApp extends Component<McpAppSignature> {
   }
 
   async #start(frame: HTMLIFrameElement, app: string): Promise<void> {
-    const resource = await this.#loadResource()
+    const resource = await this.#loadResource(app)
     if (!resource || this.isDestroying || app !== this.#app) return
 
     const requested = (Object.keys(PERMISSION_FEATURES) as PermissionName[]).filter(
@@ -213,6 +220,8 @@ export class McpApp extends Component<McpAppSignature> {
     try {
       const host = this.#createHost(frame, resource, approved)
       registerDestructor(this, () => void host.teardown('closed'))
+      // The two hosts have the same frame, so the old one must not wait and answer the new app.
+      this.#old?.dispose()
       host.start()
       this.#started = host
       this.#inputSent = false
@@ -221,7 +230,7 @@ export class McpApp extends Component<McpAppSignature> {
       // The proxy frame delegates the approved features to the app frame.
       if (approved.length > 0) {
         frame.setAttribute('allow', approved.map(name => PERMISSION_FEATURES[name]).join('; '))
-      }
+      } else frame.removeAttribute('allow')
       // The host listens before the proxy page loads, so it gets the first message.
       frame.src = proxyUrl
     } catch (error) {
