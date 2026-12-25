@@ -58,65 +58,93 @@ const PROVIDED = new Set([
 
 /** The `.gts` files under `components/`, as paths relative to `src`. */
 function componentFiles(src, dir = 'components') {
-  return readdirSync(join(src, dir), { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory()
-      ? componentFiles(src, posix.join(dir, entry.name))
-      : entry.name.endsWith('.gts')
-        ? [posix.join(dir, entry.name)]
-        : [],
-  )
+  return readdirSync(join(src, dir), { withFileTypes: true }).flatMap(entry => {
+    if (entry.isDirectory()) return componentFiles(src, posix.join(dir, entry.name))
+    return entry.name.endsWith('.gts') ? [posix.join(dir, entry.name)] : []
+  })
 }
 
 /** The item name of a component file: its file name with no extension. */
 export const itemName = file => posix.basename(file, '.gts')
 
-export function buildRegistry({ joineryDir, outDir, version }) {
-  const src = join(joineryDir, 'src')
-  const pkg = JSON.parse(readFileSync(join(joineryDir, 'package.json'), 'utf8'))
-  version ??= pkg.version
-
-  // The npm packages that a copy can import: the dependencies and the peer dependencies of
-  // @ember-marquetry/joinery, with the packages of Marquetry at this version.
+/**
+ * The npm packages that a copy can import: the dependencies and the peer dependencies of
+ * @ember-marquetry/joinery, with the packages of Marquetry at this version.
+ */
+function copyDependencies(pkg, version) {
   const dependencies = {}
   for (const [name, range] of Object.entries({ ...pkg.peerDependencies, ...pkg.dependencies })) {
     if (PROVIDED.has(name)) continue
     dependencies[name] = name.startsWith('@ember-marquetry/') ? `^${version}` : range
   }
+  return dependencies
+}
 
-  const files = componentFiles(src).sort()
+/** Each component file by its item name. */
+function componentsByName(src) {
   const byName = new Map()
-  for (const file of files) {
+  for (const file of componentFiles(src).sort()) {
     const name = itemName(file)
     if (byName.has(name))
       throw new Error(`Two components have the name "${name}": ${byName.get(name)} and ${file}`)
     byName.set(name, file)
   }
+  return byName
+}
+
+/** One item: the files of a component, the components and the packages that they import. */
+function buildItem(name, { src, byName, dependencies }) {
+  const own = []
+  const components = new Set()
+  const packages = new Set()
+
+  /** Records an import. Gives the file when it is a file of this item. */
+  const ownFile = (file, spec) => {
+    if (!spec.startsWith('.')) {
+      if (dependencies[packageName(spec)]) packages.add(packageName(spec))
+      return undefined
+    }
+    const target = posix.join(posix.dirname(file), spec)
+    const component = itemName(target)
+    if (byName.get(component) !== target) return target
+    if (component !== name) components.add(component)
+    return undefined
+  }
+  const visit = file => {
+    if (own.includes(file)) return
+    own.push(file)
+    for (const spec of imports(readFileSync(join(src, file), 'utf8'))) {
+      const next = ownFile(file, spec)
+      if (next) visit(next)
+    }
+  }
+  visit(byName.get(name))
+  return {
+    files: own,
+    registryDependencies: [...components].sort(),
+    dependencies: [...packages].sort(),
+  }
+}
+
+function writeRegistry(src, outDir, manifest) {
+  rmSync(outDir, { recursive: true, force: true })
+  for (const file of new Set(Object.values(manifest.items).flatMap(item => item.files))) {
+    mkdirSync(dirname(join(outDir, 'files', file)), { recursive: true })
+    cpSync(join(src, file), join(outDir, 'files', file))
+  }
+  writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+}
+
+export function buildRegistry({ joineryDir, outDir, version }) {
+  const src = join(joineryDir, 'src')
+  const pkg = JSON.parse(readFileSync(join(joineryDir, 'package.json'), 'utf8'))
+  version ??= pkg.version
+  const dependencies = copyDependencies(pkg, version)
+  const byName = componentsByName(src)
 
   const items = {}
-  for (const [name, entry] of [...byName].sort(([a], [b]) => a.localeCompare(b))) {
-    const own = []
-    const components = new Set()
-    const packages = new Set()
-    const visit = file => {
-      if (own.includes(file)) return
-      own.push(file)
-      for (const spec of imports(readFileSync(join(src, file), 'utf8'))) {
-        if (spec.startsWith('.')) {
-          const target = posix.join(posix.dirname(file), spec)
-          const component = byName.get(itemName(target)) === target ? itemName(target) : undefined
-          if (component && component !== name) components.add(component)
-          else if (!component) visit(target)
-        } else if (dependencies[packageName(spec)]) {
-          packages.add(packageName(spec))
-        }
-      }
-    }
-    visit(entry)
-    items[name] = {
-      files: own,
-      registryDependencies: [...components].sort(),
-      dependencies: [...packages].sort(),
-    }
+  for (const name of [...byName.keys()].sort((a, b) => a.localeCompare(b))) {
+    items[name] = buildItem(name, { src, byName, dependencies })
   }
 
   const used = new Set(Object.values(items).flatMap(item => item.dependencies))
@@ -127,13 +155,7 @@ export function buildRegistry({ joineryDir, outDir, version }) {
     ),
     items,
   }
-
-  rmSync(outDir, { recursive: true, force: true })
-  for (const file of new Set(Object.values(items).flatMap(item => item.files))) {
-    mkdirSync(dirname(join(outDir, 'files', file)), { recursive: true })
-    cpSync(join(src, file), join(outDir, 'files', file))
-  }
-  writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  writeRegistry(src, outDir, manifest)
   return manifest
 }
 

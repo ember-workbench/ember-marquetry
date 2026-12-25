@@ -1,125 +1,20 @@
 // `ember-marquetry add` and `ember-marquetry list`: copy the Joinery components of Marquetry into an app, as
 // shadcn's `add` does, with its flags. Updating is `add` again: --dry-run, --diff and --view
 // look before anything is written, and --overwrite takes this version's files.
-import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
-import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse, USAGE } from './args.mjs'
+import { declaredPackages, defaultInstall, neededSpecs, packageManager } from './packages.mjs'
+import { checkPicked, copiesPath, hash, planFiles, selectItems, UserError } from './plan.mjs'
+import { preview } from './preview.mjs'
+
+export { unifiedDiff } from './diff.mjs'
+export { installCommand } from './packages.mjs'
 
 const REGISTRY = join(dirname(fileURLToPath(import.meta.url)), '../registry')
 const CONFIG = 'marquetry.json'
-const DEFAULT_PATH = 'app/marquetry'
-const SHOWN = 5 // --diff and --view without a path show this many files, as shadcn's do
-
-const USAGE = `Usage: ember-marquetry add [components...] [options]
-       ember-marquetry list
-       ember-marquetry --version
-
-Options for add:
-  -y, --yes            skip the confirmation prompt (changed files are kept)
-  -o, --overwrite      overwrite existing files
-  -c, --cwd <cwd>      the app's folder (default: the current folder)
-  -a, --all            add every component
-  -p, --path <path>    where the files go (default: marquetry.json's path, or ${DEFAULT_PATH})
-  -s, --silent         mute output
-      --dry-run        show what would change, and write nothing
-      --diff [path]    show diffs: the first ${SHOWN} changed files, or that file (implies --dry-run)
-      --view [path]    show this version's files: the first ${SHOWN}, or that one (implies --dry-run)
-`
-
-const FLAGS = {
-  '-y': 'yes',
-  '--yes': 'yes',
-  '-o': 'overwrite',
-  '--overwrite': 'overwrite',
-  '-a': 'all',
-  '--all': 'all',
-  '-s': 'silent',
-  '--silent': 'silent',
-  '--dry-run': 'dryRun',
-  '-h': 'help',
-  '--help': 'help',
-}
-const VALUES = { '-c': 'cwd', '--cwd': 'cwd', '-p': 'path', '--path': 'path' }
-
-/**
- * shadcn's flags. `--diff` and `--view` take an optional path: the next argument, when it is a
- * file name (it has a dot, which no component name does).
- */
-function parse(argv) {
-  const options = { names: [] }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (Object.hasOwn(FLAGS, arg)) options[FLAGS[arg]] = true
-    else if (Object.hasOwn(VALUES, arg)) {
-      if (argv[i + 1] === undefined) throw new Error(`${arg} needs a value`)
-      options[VALUES[arg]] = argv[++i]
-    } else if (arg === '--diff' || arg === '--view') {
-      const next = argv[i + 1]
-      options[arg.slice(2)] =
-        next !== undefined && next.includes('.') && !next.startsWith('-') ? argv[++i] : true
-    } else if (arg.startsWith('-')) throw new Error(`Unknown option ${arg}`)
-    else options.names.push(arg)
-  }
-  return options
-}
-
-/** Levenshtein distance, for "did you mean". */
-function distance(a, b) {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i)
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0]
-    row[0] = i
-    for (let j = 1; j <= b.length; j++) {
-      const current = row[j]
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1))
-      previous = current
-    }
-  }
-  return row[b.length]
-}
-
-/** `^1.2.3`, `~1.2.3` or `1.2.3` → [1, 2, 3]; anything else (workspace:, file:, a tag) → null. */
-const baseVersion = range =>
-  range
-    .match(/^[\^~]?(\d+)\.(\d+)\.(\d+)$/)
-    ?.slice(1)
-    .map(Number)
-
-const older = (a, b) => {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
-  return false
-}
-
-/** The package manager the lockfile names, as shadcn picks it. */
-function packageManager(cwd) {
-  if (existsSync(join(cwd, 'pnpm-lock.yaml'))) return 'pnpm'
-  if (existsSync(join(cwd, 'yarn.lock'))) return 'yarn'
-  if (existsSync(join(cwd, 'bun.lock')) || existsSync(join(cwd, 'bun.lockb'))) return 'bun'
-  return 'npm'
-}
-
-/**
- * How to run the install. Windows needs a shell to run `pnpm.cmd` and the like, and cmd.exe
- * treats a bare `^` as an escape, so `lucide@^0.474.0` would install exactly 0.474.0: quoted,
- * it stays a range.
- */
-export function installCommand(pm, specs, platform = process.platform) {
-  const windows = platform === 'win32'
-  return {
-    command: pm,
-    args: [pm === 'npm' ? 'install' : 'add', ...(windows ? specs.map(spec => `"${spec}"`) : specs)],
-    shell: windows,
-  }
-}
-
-function defaultInstall(pm, specs, cwd) {
-  const { command, args, shell } = installCommand(pm, specs)
-  const result = spawnSync(command, args, { cwd, stdio: 'inherit', shell })
-  if (result.status !== 0) throw new Error(`${pm} could not install ${specs.join(' ')}`)
-}
 
 async function defaultConfirm(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout })
@@ -130,262 +25,70 @@ async function defaultConfirm(question) {
   }
 }
 
-/** A file's text with LF endings and one final newline, so neither counts as a change. */
-const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n*$/, '\n')
+const readJson = file => JSON.parse(readFileSync(file, 'utf8'))
 
-/** What marquetry.json records of a copy: the hash of the text the CLI wrote. */
-const hash = text => createHash('sha256').update(normalize(text)).digest('hex')
-
-/**
- * A unified diff of `yours` against `theirs`, with three lines of context, or '' when they are
- * the same. A plain LCS over lines: component files are a few hundred lines at most.
- */
-export function unifiedDiff(name, yours, theirs, label = 'new') {
-  if (normalize(yours) === normalize(theirs)) return ''
-  const a = yours === '' ? [] : normalize(yours).split('\n').slice(0, -1)
-  const b = normalize(theirs).split('\n').slice(0, -1)
-  const lcs = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
-
-  // Every line as [' ' | '-' | '+', text, line in a, line in b].
-  const lines = []
-  let i = 0
-  let j = 0
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) lines.push([' ', a[i], i++, j++])
-    // Removals before additions, as diff(1) prints them.
-    else if (i < a.length && (j === b.length || lcs[i + 1][j] >= lcs[i][j + 1]))
-      lines.push(['-', a[i], i++, j])
-    else lines.push(['+', b[j], i, j++])
-  }
-
-  const context = 3
-  const changed = lines.flatMap(([op], k) => (op === ' ' ? [] : [k]))
-  let out = `--- ${name} (yours)\n+++ ${name} (${label})\n`
-  for (let k = 0; k < changed.length;) {
-    const start = Math.max(0, changed[k] - context)
-    let end = changed[k]
-    while (k < changed.length && changed[k] <= end + 2 * context) end = changed[k++]
-    end = Math.min(lines.length - 1, end + context)
-    const hunk = lines.slice(start, end + 1)
-    const aCount = hunk.filter(([op]) => op !== '+').length
-    const bCount = hunk.filter(([op]) => op !== '-').length
-    // An empty side starts at the line before it (`-0,0` for a new file), as diff(1) writes it.
-    const aStart = hunk[0][2] + (aCount ? 1 : 0)
-    const bStart = hunk[0][3] + (bCount ? 1 : 0)
-    out += `@@ -${aStart},${aCount} +${bStart},${bCount} @@\n`
-    out += hunk.map(([op, text]) => `${op}${text}\n`).join('')
-  }
-  return out
+function planAdd({ options, manifest, registryDir, log, io }) {
+  const cwd = resolve(io.cwd ?? process.cwd(), options.cwd ?? '.')
+  const items = selectItems(manifest, options)
+  const configFile = join(cwd, CONFIG)
+  const config = existsSync(configFile) ? readJson(configFile) : null
+  const path = copiesPath(cwd, options.path, config)
+  const recorded = config?.files ?? {}
+  const files = planFiles({ cwd, path, registryDir, recorded }, manifest, items)
+  const declared = declaredPackages(cwd)
+  const specs = neededSpecs(manifest, items, declared)
+  checkPicked(files, options)
+  const settings = { config, configFile, configName: CONFIG, path, recorded }
+  return { ...settings, options, manifest, log, cwd, items, files, declared, specs }
 }
 
-/**
- * Runs the CLI. Everything it touches outside the app's folder comes in through `io`, so the
- * tests can drive it: where the registry is, the terminal, the prompt and the installer.
- * Resolves to the exit code.
- */
-export async function run(argv, io = {}) {
-  const {
-    registryDir = REGISTRY,
-    isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY),
-    stdout = text => process.stdout.write(text),
-    stderr = text => process.stderr.write(text),
-    confirm = defaultConfirm,
-    install = defaultInstall,
-  } = io
-  const [command, ...rest] = argv
-  const manifest = JSON.parse(readFileSync(join(registryDir, 'manifest.json'), 'utf8'))
-  if (['--help', '-h', 'help'].includes(command)) {
-    stdout(USAGE)
-    return 0
-  }
-  if (['--version', '-v'].includes(command)) {
-    stdout(`${manifest.version}\n`)
-    return 0
-  }
+/** True when `add` writes the file. It asks before it replaces a file that the user changed. */
+async function mayWrite(f, options, { isTTY, confirm }) {
+  if (f.status !== 'overwrite' || options.overwrite) return true
+  if (!isTTY || options.yes) return false
+  return confirm(`${f.shown} already exists and differs. Overwrite it?`)
+}
 
-  let options
-  try {
-    options = parse(rest)
-  } catch (error) {
-    stderr(`${error.message}\n\n${USAGE}`)
-    return 1
-  }
-  if (!command || options.help) {
-    stdout(USAGE)
-    return command ? 0 : 1
-  }
-
-  const names = Object.keys(manifest.items)
-
-  if (command === 'list') {
-    stdout(`${names.join('\n')}\n`)
-    return 0
-  }
-  if (command !== 'add') {
-    stderr(`Unknown command "${command}".\n\n${USAGE}`)
-    return 1
-  }
-
-  const log = options.silent ? () => {} : stdout
-  const cwd = resolve(io.cwd ?? process.cwd(), options.cwd ?? '.')
-  const preview = options.dryRun || options.diff || options.view
-
-  if (!options.all && options.names.length === 0) {
-    stderr(`Name a component to add, or pass --all.\n\n${USAGE}`)
-    return 1
-  }
-  for (const name of options.names) {
-    if (Object.hasOwn(manifest.items, name)) continue
-    const near = names.filter(n => distance(n, name) <= 2 || n.includes(name)).slice(0, 5)
-    stderr(
-      `Unknown component "${name}".${near.length ? ` Did you mean: ${near.join(', ')}?` : ''}\n`,
-    )
-    stderr('Run `ember-marquetry list` to see them all.\n')
-    return 1
-  }
-
-  // The components asked for and every component they import, in a stable order.
-  const wanted = new Set()
-  const visit = name => {
-    if (wanted.has(name)) return
-    wanted.add(name)
-    manifest.items[name].registryDependencies.forEach(visit)
-  }
-  ;(options.all ? names : options.names).forEach(visit)
-  const items = [...wanted]
-
-  const configFile = join(cwd, CONFIG)
-  const config = existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : null
-  if (config && options.path && posix.normalize(options.path) !== posix.normalize(config.path)) {
-    stderr(
-      `marquetry.json keeps the copies in ${config.path}. To move them, move the files and edit its "path".\n`,
-    )
-    return 1
-  }
-  const path = options.path ?? config?.path ?? DEFAULT_PATH
-  const recorded = config?.files ?? {}
-  if (isAbsolute(path) || relative(cwd, resolve(cwd, path)).startsWith('..')) {
-    stderr(`The copies' path must be inside the app, relative to it: "${path}" isn't.\n`)
-    return 1
-  }
-
-  const files = [...new Set(items.flatMap(name => manifest.items[name].files))].map(file => {
-    const target = join(cwd, path, file)
-    const theirs = readFileSync(join(registryDir, 'files', file), 'utf8')
-    const yours = existsSync(target) ? readFileSync(target, 'utf8') : null
-    // `update`: the copy is what an earlier add wrote, untouched. `overwrite`: it was edited.
-    const status =
-      yours === null
-        ? 'create'
-        : normalize(yours) === normalize(theirs)
-          ? 'unchanged'
-          : recorded[file] === hash(yours)
-            ? 'update'
-            : 'overwrite'
-    return { file, shown: posix.join(path, file), target, theirs, yours, status }
-  })
-
-  // npm packages: the missing ones, and @ember-marquetry/* when the app's range is older.
-  const app = existsSync(join(cwd, 'package.json'))
-    ? JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
-    : {}
-  const declared = { ...app.devDependencies, ...app.dependencies }
-  const needed = new Set(items.flatMap(name => manifest.items[name].dependencies))
-  const specs = [...needed].sort().flatMap(name => {
-    const range = manifest.dependencies[name]
-    const have = declared[name]
-    if (have === undefined) return [`${name}@${range}`]
-    const ours = baseVersion(range)
-    const theirs = baseVersion(have)
-    return name.startsWith('@ember-marquetry/') && ours && theirs && older(theirs, ours)
-      ? [`${name}@${range}`]
-      : []
-  })
-
-  // A path picks one file, by its path or its name, as shadcn's `--diff button.tsx` does.
-  const picked = arg => {
-    if (arg === true) return files
-    const want = arg.replace(/\\/g, '/').replace(/^\.\//, '')
-    return files.filter(f => f.file === want || f.shown === want || basename(f.file) === want)
-  }
-  for (const arg of [options.diff, options.view]) {
-    if (arg && arg !== true && picked(arg).length === 0) {
-      stderr(
-        `${arg} isn't one of the files this adds:\n${files.map(f => `  ${f.shown}\n`).join('')}`,
-      )
-      return 1
-    }
-  }
-
-  if (options.view) {
-    const chosen = picked(options.view)
-    for (const f of chosen.slice(0, SHOWN)) log(`// ${f.shown}\n${f.theirs}\n`)
-    if (options.view === true && chosen.length > SHOWN)
-      log(`… and ${chosen.length - SHOWN} more files.\n`)
-    return 0
-  }
-  if (options.diff) {
-    const chosen = picked(options.diff).filter(f => f.status !== 'unchanged')
-    for (const f of chosen.slice(0, options.diff === true ? SHOWN : chosen.length)) {
-      log(unifiedDiff(f.shown, f.yours ?? '', f.theirs, manifest.version))
-    }
-    if (options.diff === true && chosen.length > SHOWN) {
-      log(`… and ${chosen.length - SHOWN} more changed files. Name one: --diff <file>.\n`)
-    }
-    if (chosen.length === 0) log('No changes.\n')
-    return 0
-  }
-  if (preview) {
-    log(`ember-marquetry ${manifest.version}: add ${items.join(', ')}\n\n`)
-    for (const f of files) log(`  ${f.status.padEnd(9)}  ${f.shown}\n`)
-    if (!config) log(`  ${'create'.padEnd(9)}  ${CONFIG}\n`)
-    log(specs.length ? `\nWould install: ${specs.join(' ')}\n` : '\nNo npm packages to install.\n')
-    return 0
-  }
-
+async function writeCopies({ files, options }, terminal) {
   const written = []
   const skipped = []
   for (const f of files) {
     if (f.status === 'unchanged') continue
-    if (f.status === 'overwrite' && !options.overwrite) {
-      const yes =
-        isTTY &&
-        !options.yes &&
-        (await confirm(`${f.shown} already exists and differs. Overwrite it?`))
-      if (!yes) {
-        skipped.push(f)
-        continue
-      }
+    if (!(await mayWrite(f, options, terminal))) {
+      skipped.push(f)
+      continue
     }
     mkdirSync(dirname(f.target), { recursive: true })
     writeFileSync(f.target, f.theirs)
     written.push(f)
   }
-  // A skipped file keeps its old record, so it still counts as edited next time.
+  return { written, skipped }
+}
+
+/** A skipped file keeps its old record, so it still counts as edited next time. */
+function writeConfig({ files, recorded, path, configFile }, written) {
   const record = { ...recorded }
   for (const f of files)
     if (f.status === 'unchanged' || written.includes(f)) record[f.file] = hash(f.theirs)
   const sorted = Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)))
   writeFileSync(configFile, `${JSON.stringify({ path, files: sorted }, null, 2)}\n`)
+}
 
+function reportSkipped(log, skipped) {
+  const plural = skipped.length === 1 ? '' : 's'
+  log(`\nSkipped ${skipped.length} changed file${plural} (yours are kept):\n`)
+  for (const f of skipped) log(`  ${f.shown}\n`)
+  log('Compare with --diff <file>, then take this version with --overwrite.\n')
+}
+
+function reportCopies(log, { written, skipped }) {
   for (const f of written) log(`${f.status === 'create' ? 'Created' : 'Updated'} ${f.shown}\n`)
-  if (skipped.length) {
-    log(
-      `\nSkipped ${skipped.length} changed file${skipped.length === 1 ? '' : 's'} (yours are kept):\n`,
-    )
-    for (const f of skipped) log(`  ${f.shown}\n`)
-    log('Compare with --diff <file>, then take this version with --overwrite.\n')
-  }
+  if (skipped.length) reportSkipped(log, skipped)
   if (written.length === 0 && skipped.length === 0) log('Everything is up to date.\n')
+}
 
-  if (specs.length) {
-    const pm = packageManager(cwd)
-    log(`\nInstalling ${specs.join(' ')} with ${pm}…\n`)
-    install(pm, specs, cwd)
-  }
+/** What the copies need and `add` does not do. */
+function reportSetup(log, declared) {
   if (!declared['@ember-joinery/ember']) {
     log(
       "\nThe copies render Joinery's components: import Joinery's CSS in your app " +
@@ -398,5 +101,92 @@ export async function run(argv, io = {}) {
         '@babel/plugin-transform-typescript in its Babel config to build them.\n',
     )
   }
+}
+
+async function add(plan, terminal, install) {
+  const { cwd, log, specs } = plan
+  const copies = await writeCopies(plan, terminal)
+  writeConfig(plan, copies.written)
+  reportCopies(log, copies)
+  if (specs.length) {
+    const pm = packageManager(cwd)
+    log(`\nInstalling ${specs.join(' ')} with ${pm}…\n`)
+    install(pm, specs, cwd)
+  }
+  reportSetup(log, plan.declared)
+}
+
+/** The text of a command that needs no option: the help and the version. */
+function information(command, manifest) {
+  if (['--help', '-h', 'help'].includes(command)) return USAGE
+  if (['--version', '-v'].includes(command)) return `${manifest.version}\n`
+  return undefined
+}
+
+function parseOptions(argv) {
+  try {
+    return parse(argv)
+  } catch (error) {
+    throw new UserError(`${error.message}\n\n${USAGE}`)
+  }
+}
+
+/** Everything the CLI touches outside the app's folder, with the defaults of a real run. */
+function environment(io) {
+  const {
+    registryDir = REGISTRY,
+    isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    stdout = text => process.stdout.write(text),
+    stderr = text => process.stderr.write(text),
+    confirm = defaultConfirm,
+    install = defaultInstall,
+  } = io
+  return { registryDir, isTTY, stdout, stderr, confirm, install }
+}
+
+async function runAdd(options, manifest, io, env) {
+  const { registryDir, stdout, install } = env
+  const log = options.silent ? () => {} : stdout
+  const plan = planAdd({ options, manifest, registryDir, log, io })
+  if (!preview(plan)) await add(plan, env, install)
+}
+
+/** Runs one command. Resolves to the exit code, or throws a `UserError`. */
+async function runCommand([command, ...rest], io, env) {
+  const { registryDir, stdout } = env
+  const manifest = readJson(join(registryDir, 'manifest.json'))
+  const text = information(command, manifest)
+  if (text !== undefined) {
+    stdout(text)
+    return 0
+  }
+  const options = parseOptions(rest)
+  if (!command || options.help) {
+    stdout(USAGE)
+    return command ? 0 : 1
+  }
+  if (command === 'list') {
+    stdout(`${Object.keys(manifest.items).join('\n')}\n`)
+    return 0
+  }
+  if (command !== 'add') throw new UserError(`Unknown command "${command}".\n\n${USAGE}`)
+  await runAdd(options, manifest, io, env)
   return 0
+}
+
+/**
+ * Runs the CLI. Everything it touches outside the app's folder comes in through `io`, so the
+ * tests can drive it: where the registry is, the terminal, the prompt and the installer.
+ * Resolves to the exit code.
+ */
+export async function run(argv, io = {}) {
+  const env = environment(io)
+  try {
+    return await runCommand(argv, io, env)
+  } catch (error) {
+    if (!(error instanceof UserError)) throw error
+    const { stderr } = env
+    for (const message of error.messages) stderr(message)
+    return 1
+  }
 }

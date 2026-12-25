@@ -106,3 +106,29 @@ test('the import scanner reads single and double quotes, and multi-line imports'
     ['./a.gts', '@x/y/z', './c.ts', './d.css'],
   )
 })
+
+test('files that import each other, and a component that a helper imports back, are in the item once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-joinery-'))
+  mkdirSync(join(dir, 'src/components'), { recursive: true })
+  const files = {
+    'package.json': JSON.stringify({ version: '1.0.0', dependencies: { zod: '^4.0.0' } }),
+    'src/components/a.gts': "import '../x.ts'\nimport './b.gts'\nimport 'other'\n",
+    'src/components/b.gts': "import 'zod/v4'\n",
+    'src/x.ts': "import './y.ts'\nimport './components/a.gts'\n",
+    'src/y.ts': "import './x.ts'\n",
+  }
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text)
+  const { manifest } = build(undefined, dir)
+  assert.deepEqual(manifest, {
+    version: '1.0.0',
+    dependencies: { zod: '^4.0.0' },
+    items: {
+      a: {
+        files: ['components/a.gts', 'x.ts', 'y.ts'],
+        registryDependencies: ['b'],
+        dependencies: [],
+      },
+      b: { files: ['components/b.gts'], registryDependencies: [], dependencies: ['zod'] },
+    },
+  })
+})

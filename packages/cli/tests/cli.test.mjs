@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -215,7 +215,7 @@ test('--diff without a path shows at most the first 5 files', async () => {
   const cwd = app()
   const { output } = await cli(cwd, ['add', '--all', '--diff'])
   assert.equal(output.match(/^--- /gm).length, 5)
-  assert.match(output, /more/)
+  assert.match(output, /… and \d+ more changed files\. Name one: --diff <file>\.\n$/)
 })
 
 test('--view prints this version’s files, or the one named, and writes nothing', async () => {
@@ -426,4 +426,155 @@ test('an app without @ember-joinery/ember is told it needs it for the CSS', asyn
   assert.match((await cli(app(), ['add', 'badge'])).output, /@ember-joinery\/ember.*CSS/s)
   const withEmber = app({ '@ember-joinery/ember': '^1.2.0', typescript: '^5.0.0' })
   assert.doesNotMatch((await cli(withEmber, ['add', 'badge'])).output, /@ember-joinery\/ember/)
+})
+
+test('an option that needs a value does not take the next option as its value', async () => {
+  for (const flag of ['--path', '-p', '--cwd', '-c']) {
+    const cwd = app()
+    const { code, output } = await cli(cwd, ['add', 'badge', flag, '--dry-run'])
+    assert.equal(code, 1, flag)
+    assert.match(output, new RegExp(`^${flag} needs a value`), flag)
+    assert.ok(!existsSync(join(cwd, 'marquetry.json')), flag)
+  }
+})
+
+test('--path works with a marquetry.json that has no path', async () => {
+  const cwd = app()
+  writeFileSync(join(cwd, 'marquetry.json'), '{}')
+  assert.equal((await cli(cwd, ['add', 'badge', '--path', 'app/ui'])).code, 0)
+  assert.ok(existsSync(join(cwd, 'app/ui/components/display/badge.gts')))
+  assert.equal(JSON.parse(readFileSync(join(cwd, 'marquetry.json'), 'utf8')).path, 'app/ui')
+})
+
+test('an app in a monorepo uses the lockfile of the nearest folder above it', async () => {
+  const pm = async (root, files) => {
+    const cwd = join(root, 'apps/web')
+    mkdirSync(cwd, { recursive: true })
+    for (const file of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true })
+      writeFileSync(join(root, file), '{}')
+    }
+    return (await cli(cwd, ['add', 'badge'])).installs[0].pm
+  }
+  const folder = () => mkdtempSync(join(tmpdir(), 'cli-mono-'))
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml']), 'pnpm')
+  assert.equal(await pm(folder(), ['yarn.lock']), 'yarn')
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml', 'apps/web/package-lock.json']), 'npm')
+  // The root of a Git repository ends the search.
+  assert.equal(await pm(folder(), ['pnpm-lock.yaml', 'apps/.git/HEAD']), 'npm')
+  assert.equal(await pm(folder(), ['.git/HEAD']), 'npm')
+})
+
+test('no command prints the usage with exit code 1, and --help after a command with 0', async () => {
+  const none = await cli(app(), [])
+  assert.equal(none.code, 1)
+  assert.match(none.output, /^Usage: ember-marquetry add/)
+  for (const args of [
+    ['add', '--help'],
+    ['list', '-h'],
+    ['nope', '-h'],
+  ]) {
+    const { code, output } = await cli(app(), args)
+    assert.equal(code, 0, args.join(' '))
+    assert.match(output, /^Usage: ember-marquetry add/, args.join(' '))
+  }
+})
+
+test('an unknown command, an unknown option and a missing value are errors with the usage', async () => {
+  for (const [args, message] of [
+    [['remove', 'badge'], 'Unknown command "remove".\n\nUsage:'],
+    [['add', 'badge', '--force'], 'Unknown option --force\n\nUsage:'],
+    [['add', 'badge', '--view', '--cwd=a.b'], 'Unknown option --cwd=a.b\n\nUsage:'],
+    [['add', 'badge', '--path'], '--path needs a value\n\nUsage:'],
+  ]) {
+    const { code, output } = await cli(app(), args)
+    assert.equal(code, 1, message)
+    assert.ok(output.startsWith(message), output)
+  }
+})
+
+test('an unknown component with no near name has no suggestion', async () => {
+  const { output } = await cli(app(), ['add', 'qqqqqqqqqq'])
+  assert.equal(
+    output,
+    'Unknown component "qqqqqqqqqq".\nRun `ember-marquetry list` to see them all.\n',
+  )
+})
+
+test('--view with no path shows 5 files and counts the others, also next to --diff', async () => {
+  for (const args of [
+    ['add', '--all', '--view'],
+    ['add', '--all', '--view', '--diff'],
+  ]) {
+    const { code, output } = await cli(app(), args)
+    assert.equal(code, 0)
+    assert.equal(output.match(/^\/\/ app\/marquetry\//gm).length, 5)
+    assert.match(output, /… and \d+ more files\.\n$/)
+  }
+  assert.doesNotMatch(
+    (await cli(app(), ['add', '--all', '--view', 'badge.gts'])).output,
+    /more files/,
+  )
+})
+
+test('add asks nothing with no terminal', async () => {
+  const cwd = app()
+  await cli(cwd, ['add', 'button'])
+  writeFileSync(target(cwd, 'components/inputs/button.gts'), 'mine\n')
+  assert.deepEqual((await cli(cwd, ['add', 'button'], { answer: true })).questions, [])
+})
+
+test('--diff says when nothing changed', async () => {
+  const cwd = app()
+  await cli(cwd, ['add', 'badge'])
+  assert.equal((await cli(cwd, ['add', 'badge', '--diff'])).output, 'No changes.\n')
+  assert.equal((await cli(cwd, ['add', 'badge', '--diff', 'badge.gts'])).output, 'No changes.\n')
+})
+
+test('--dry-run names marquetry.json only when it is new, and says when no package is missing', async () => {
+  const cwd = app()
+  const first = (await cli(cwd, ['add', 'badge', '--dry-run'])).output
+  assert.match(first, /^ember-marquetry 1\.2\.0: add badge\n\n/)
+  assert.match(first, /^ {2}create {5}marquetry\.json$/m)
+  await cli(cwd, ['add', 'badge'])
+  const { dependencies } = JSON.parse(readFileSync(join(registryDir, 'manifest.json'), 'utf8'))
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ devDependencies: dependencies }))
+  const second = (await cli(cwd, ['add', 'badge', '--dry-run'])).output
+  assert.doesNotMatch(second, /marquetry\.json/)
+  assert.match(second, /\nNo npm packages to install\.\n$/)
+})
+
+test('add says what it created, updated and skipped, and when all is up to date', async () => {
+  const cwd = app()
+  const first = (await cli(cwd, ['add', 'input'])).output
+  assert.match(first, /^Created app\/marquetry\/components\/inputs\/input\.gts\n/)
+  assert.match(first, /\nInstalling @ember-joinery\/ember@.* with pnpm…\n/)
+  assert.match((await cli(cwd, ['add', 'input'])).output, /^Everything is up to date\.\n/)
+  writeFileSync(target(cwd, 'helpers.ts'), 'mine\n')
+  assert.match(
+    (await cli(cwd, ['add', 'input'])).output,
+    /^\nSkipped 1 changed file \(yours are kept\):\n {2}app\/marquetry\/helpers\.ts\nCompare with/,
+  )
+  assert.doesNotMatch((await cli(cwd, ['add', 'input'])).output, /up to date/)
+  writeFileSync(target(cwd, 'components/inputs/input.gts'), 'mine\n')
+  assert.match((await cli(cwd, ['add', 'input'])).output, /^\nSkipped 2 changed files \(/)
+  assert.match((await cli(cwd, ['add', 'input', '-o'])).output, /^Updated app\/marquetry\//)
+})
+
+test('an app with no package.json gets each package', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'cli-app-'))
+  assert.ok((await cli(cwd, ['add', 'badge'])).installs[0].specs.length > 0)
+})
+
+test('unifiedDiff joins near changes in one hunk, and divides far ones', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `l${i}`)
+  const text = changes => lines.map((line, i) => changes[i] ?? line).join('\n')
+  const hunks = changes => unifiedDiff('x', text({}), text(changes)).match(/^@@.*@@$/gm)
+  assert.deepEqual(hunks({ 5: 'a', 11: 'b' }), ['@@ -3,13 +3,13 @@'])
+  assert.deepEqual(hunks({ 5: 'a', 12: 'b' }), ['@@ -3,7 +3,7 @@', '@@ -10,7 +10,7 @@'])
+  assert.deepEqual(hunks({ 0: 'a', 29: 'b' }), ['@@ -1,4 +1,4 @@', '@@ -27,4 +27,4 @@'])
+  assert.equal(
+    unifiedDiff('x', 'a\nb\nc\n', 'b\nc\nd\n', '1.0.0'),
+    '--- x (yours)\n+++ x (1.0.0)\n@@ -1,3 +1,3 @@\n-a\n b\n c\n+d\n',
+  )
 })
