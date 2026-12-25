@@ -78,8 +78,8 @@ export default class Playground extends Component {
 Every argument except `@spec` is optional. Without `Generation`, give the spec of your own
 source, for example the spec of an A2UI surface from `@ember-marquetry/a2ui`.
 
-The text of the panel is in English. It is a tool for developers, so it does not use the
-translator of the app.
+The text of the panel is in English. When the app registers `translator:main`, the panel gets each
+string from it. The package exports `messages`, with the id and the English text of each string.
 
 ## Keyboard and screen readers
 
