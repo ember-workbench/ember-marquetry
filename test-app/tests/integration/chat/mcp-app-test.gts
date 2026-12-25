@@ -444,6 +444,42 @@ module('Integration | chat | McpApp', function (hooks) {
     echo.stop()
   })
 
+  test('a tool that comes back while it loads starts one app', async function (assert) {
+    const map: UiTool = { name: 'map', _meta: { ui: { resourceUri: 'ui://weather/map.html' } } }
+    class Holder {
+      @tracked tool: UiTool = weather
+    }
+    const holder = new Holder()
+    const gives: ((resource: McpAppResource) => void)[] = []
+    const loadResource = () => new Promise<McpAppResource>(resolve => gives.push(resolve))
+    const opened: string[] = []
+    const onOpenLink = (url: string) => void opened.push(url)
+    void render(
+      <template>
+        <McpApp
+          @part={{part}}
+          @tool={{holder.tool}}
+          @proxyUrl={{proxyUrl}}
+          @loadResource={{loadResource}}
+          @onOpenLink={{onOpenLink}}
+        />
+      </template>,
+    )
+    await waitUntil(() => gives.length === 1)
+    holder.tool = map
+    await waitUntil(() => gives.length === 2)
+    holder.tool = weather
+    await waitUntil(() => gives.length === 3)
+    for (const give of gives) give({ html: '<p>Weather</p>' })
+    await settled()
+
+    const frame = new McpAppHarness('w1').frame!.contentWindow
+    postFrom(frame, proxyOrigin, openLink('https://example.com/forecast'))
+    await waitUntil(() => opened.length > 0)
+    await settled()
+    assert.deepEqual(opened, ['https://example.com/forecast'], 'one host answers')
+  })
+
   test('a load that fails after a change of the tool shows no error', async function (assert) {
     class Holder {
       @tracked tool: UiTool = weather

@@ -110,6 +110,8 @@ export class McpApp extends Component<McpAppSignature> {
   @tracked host: AppHost | undefined
   /** The app that this component shows: the call, the tool, the resource and the proxy page. */
   #app: string | undefined
+  /** The number of the last start. A load of a start before it is too late. */
+  #start = 0
   /** The host of `#app`, for code that must not track it. Nothing while the app loads. */
   #started: AppHost | undefined
   /** The host before it, which can still wait for the answer to its teardown. */
@@ -137,7 +139,7 @@ export class McpApp extends Component<McpAppSignature> {
       this.#old = old
       queueMicrotask(() => void old.teardown('closed'))
     }
-    void waitForPromise(this.#start(frame, app))
+    void waitForPromise(this.#run(frame, ++this.#start))
   })
 
   /** Sends the tool input and the result to the app, when they are there. */
@@ -167,7 +169,7 @@ export class McpApp extends Component<McpAppSignature> {
   }
 
   /** Reads the resource of the tool. On a failure, it sets `error` and gives no resource. */
-  async #loadResource(app: string): Promise<McpAppResource | undefined> {
+  async #loadResource(start: number): Promise<McpAppResource | undefined> {
     const failed = translate(this, messages.appFailed)
     const { uri } = uiResourceUri(this.args.tool)
     if (uri === undefined) {
@@ -178,7 +180,7 @@ export class McpApp extends Component<McpAppSignature> {
       return await this.args.loadResource(uri)
     } catch (error) {
       // A late failure of the app before this one is not an error of this one.
-      if (app === this.#app) this.error = `${failed}: ${message(error)}`
+      if (start === this.#start) this.error = `${failed}: ${message(error)}`
       return undefined
     }
   }
@@ -208,9 +210,9 @@ export class McpApp extends Component<McpAppSignature> {
     })
   }
 
-  async #start(frame: HTMLIFrameElement, app: string): Promise<void> {
-    const resource = await this.#loadResource(app)
-    if (!resource || this.isDestroying || app !== this.#app) return
+  async #run(frame: HTMLIFrameElement, start: number): Promise<void> {
+    const resource = await this.#loadResource(start)
+    if (!resource || this.isDestroying || start !== this.#start) return
 
     const requested = (Object.keys(PERMISSION_FEATURES) as PermissionName[]).filter(
       name => resource.permissions?.[name] !== undefined,
