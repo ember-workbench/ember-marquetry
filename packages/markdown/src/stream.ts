@@ -14,9 +14,11 @@ export interface MarkdownStream {
   readonly pending: string
 }
 
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+
 function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (!isObject(a) || !isObject(b)) return false
   if (Array.isArray(a) !== Array.isArray(b)) return false
   const keys = Object.keys(a)
   if (keys.length !== Object.keys(b).length) return false
@@ -48,11 +50,9 @@ export function createMarkdownStream(options: MarkdownOptions = {}): MarkdownStr
     const { blocks, starts } = parseLines(splitLines(pending.slice(0, complete)), options)
     if (blocks.length < 2) return
     // A block that did not change keeps the identity that the last snapshot gave it.
-    committed.push(
-      ...blocks
-        .slice(0, -1)
-        .map((block, index) => (equal(block, last[index]) ? last[index]! : block)),
-    )
+    for (const [index, block] of blocks.slice(0, -1).entries()) {
+      committed.push(equal(block, last[index]) ? last[index]! : block)
+    }
     // The offset of the first line of the last block, in the raw text.
     let offset = 0
     for (let line = 0; line < starts.at(-1)!; line++) offset += raw[line]!.length + 1

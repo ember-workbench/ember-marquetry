@@ -1,12 +1,15 @@
 const SCHEMES = new Set(['http', 'https', 'mailto', 'tel'])
 
+/** A browser removes these characters from each part of a URL. */
+const IGNORED = new Set(['\t', '\n', '\r'])
+
 /** The URL as a browser reads its scheme: no leading control characters or spaces, no tabs or line ends. */
 function cleaned(url: string): string {
   let start = 0
   while (start < url.length && url.charCodeAt(start) <= 0x20) start++
   let out = ''
   for (const char of url.slice(start)) {
-    if (char !== '\t' && char !== '\n' && char !== '\r') out += char
+    if (!IGNORED.has(char)) out += char
   }
   return out
 }

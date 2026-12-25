@@ -58,16 +58,18 @@ function firstFrom(list: readonly number[] | undefined, min: number): number | u
   return list[low]
 }
 
+/** True for a backslash that escapes the character after it. */
+const isEscape = (source: string, at: number) =>
+  source[at] === '\\' && PUNCTUATION.test(source[at + 1] ?? '')
+
 /** Matches each "(" of a link destination to its ")". An escaped parenthesis does not count. */
 function indexParens(source: string, parens: Map<number, number>): void {
   const open: number[] = []
   for (let at = 0; at < source.length; at++) {
     const char = source[at]
-    if (char === '\\' && PUNCTUATION.test(source[at + 1] ?? '')) {
-      at++
-    } else if (char === '(') {
-      open.push(at)
-    } else if (char === ')' && open.length > 0) {
+    if (isEscape(source, at)) at++
+    else if (char === '(') open.push(at)
+    else if (char === ')' && open.length > 0) {
       parens.set(open.pop()!, at)
     }
   }
@@ -296,6 +298,7 @@ function lineEnd({ source, out }: Scan, index: number): number | undefined {
   const last = out.at(-1)
   if (last?.type === 'text' && / {2,}$/.test(last.text)) {
     last.text = last.text.replace(/ +$/, '')
+    if (last.text === '') out.pop()
     out.push({ type: 'break' })
   } else {
     if (last?.type === 'text') last.text = last.text.replace(/ +$/, '')
@@ -303,6 +306,10 @@ function lineEnd({ source, out }: Scan, index: number): number | undefined {
   }
   return index + 1
 }
+
+/** True for the text of a code span with a space at each end that is not part of the code. */
+const hasPadding = (text: string) =>
+  text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== ''
 
 function codeSpan({ source, tables, out }: Scan, index: number): number | undefined {
   if (source[index] !== '`') return undefined
@@ -312,12 +319,20 @@ function codeSpan({ source, tables, out }: Scan, index: number): number | undefi
     pushText(out, '`'.repeat(run))
     return index + run
   }
-  let text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
-  if (text.length > 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '') {
-    text = text.slice(1, -1)
-  }
-  out.push({ type: 'code', text })
+  const text = source.slice(index + span.length, span.end).replace(/\n/g, ' ')
+  out.push({ type: 'code', text: hasPadding(text) ? text.slice(1, -1) : text })
   return span.end + span.length
+}
+
+/** The nodes of a label, with the text of each link in it. HTML has no link in a link. */
+function withoutLinks(nodes: Inline[]): Inline[] {
+  const out: Inline[] = []
+  for (const node of nodes) {
+    if (node.type === 'link') pushAll(out, withoutLinks(node.children))
+    else if ('children' in node) out.push({ ...node, children: withoutLinks(node.children) })
+    else pushAll(out, [node])
+  }
+  return out
 }
 
 /** Adds a link or an image. A URL that a check refuses leaves the text of the label. */
@@ -329,7 +344,7 @@ function pushTarget(scan: Scan, image: boolean, target: { url: string; label: In
     if (checks.link(url) && checks.image(url)) out.push({ type: 'image', src: url, alt })
     else pushText(out, alt)
   } else if (checks.link(url)) {
-    out.push({ type: 'link', href: url, children: label })
+    out.push({ type: 'link', href: url, children: withoutLinks(label) })
   } else {
     pushAll(out, label)
   }

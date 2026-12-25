@@ -247,3 +247,74 @@ describe('deep nesting', () => {
     expect(depth).toBeLessThan(40)
   })
 })
+
+describe('the line after a list or a quote', () => {
+  const list = (...items: Block[][]): Block => ({
+    type: 'list',
+    ordered: false,
+    tight: true,
+    items,
+  })
+  const code = (value: string): Block => ({ type: 'code', text: value, open: false })
+  const heading = (value: string): Block => ({ type: 'heading', level: 1, children: [text(value)] })
+
+  it('is not in an item that ends with a code block, a heading or a rule', () => {
+    const after = para('after')
+    expect(parseMarkdown('- a\n  ```\n  x\n  ```\nafter')).toEqual([
+      list([para('a'), code('x')]),
+      after,
+    ])
+    expect(parseMarkdown('- # H\nafter')).toEqual([list([heading('H')]), after])
+    expect(parseMarkdown('- a\n  ===\nafter')).toEqual([list([heading('a')]), after])
+    expect(parseMarkdown('- a\n  ***\nafter')).toEqual([list([para('a'), { type: 'rule' }]), after])
+    expect(parseMarkdown('- - # H\nafter')).toEqual([list([list([heading('H')])]), after])
+  })
+
+  it('is not in a quote that ends with a code block or a heading', () => {
+    const quote = (...children: Block[]): Block => ({ type: 'blockquote', children })
+    expect(parseMarkdown('> # H\nafter')).toEqual([quote(heading('H')), para('after')])
+    expect(parseMarkdown('> ```\n> x\n> ```\nafter')).toEqual([quote(code('x')), para('after')])
+    expect(parseMarkdown('> ```\n> x\nafter')).toEqual([
+      quote({ type: 'code', text: 'x', open: true }),
+      para('after'),
+    ])
+    expect(parseMarkdown('> > ```\n> > x\n> > ```\nafter')).toEqual([
+      quote(quote(code('x'))),
+      para('after'),
+    ])
+  })
+
+  it('is not in an item or a quote when a line of "=" made a heading', () => {
+    expect(parseMarkdown('- a\n===\nafter')).toEqual([list([heading('a')]), para('after')])
+    expect(parseMarkdown('> a\n===\nafter')).toEqual([
+      { type: 'blockquote', children: [heading('a')] },
+      para('after'),
+    ])
+  })
+
+  it('continues the paragraph of a nested list or quote', () => {
+    expect(parseMarkdown('- a\n  - b\nlazy')).toEqual([list([para('a'), list([para('b\nlazy')])])])
+    expect(parseMarkdown('- > b\nlazy')).toEqual([
+      list([{ type: 'blockquote', children: [para('b\nlazy')] }]),
+    ])
+  })
+
+  it('stays in an open code block of an item, because models often leave out the indent', () => {
+    expect(parseMarkdown('- a\n  ```\nx\n  ```\n- b')).toEqual([
+      list([para('a'), code('x')], [para('b')]),
+    ])
+  })
+})
+
+describe('a rule between the items of a list', () => {
+  it('ends the list, also when its first character is the marker of the list', () => {
+    const items = (value: string): Block => ({
+      type: 'list',
+      ordered: false,
+      tight: true,
+      items: [[para(value)]],
+    })
+    expect(parseMarkdown('* a\n* * *\n* b')).toEqual([items('a'), { type: 'rule' }, items('b')])
+    expect(parseMarkdown('- a\n- - -\n- b')).toEqual([items('a'), { type: 'rule' }, items('b')])
+  })
+})
