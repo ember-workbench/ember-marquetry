@@ -64,6 +64,46 @@ describe('rulesSchema', () => {
     })
   })
 
+  it('makes own properties for the names that each object inherits', async () => {
+    const paths = ['toString.x', '__proto__.x', 'a.valueOf.b', '__proto__']
+    try {
+      for (const path of paths) {
+        const schema = rulesSchema([{ path, rules: { required: true, minLength: 2 } }])
+        let node = schema as Record<string, unknown>
+        for (const key of path.split('.')) {
+          const properties = node['properties'] as Record<string, unknown>
+          expect(Object.keys(properties), path).toEqual([key])
+          expect(Object.getPrototypeOf(properties), path).toBe(Object.prototype)
+          node = Object.getOwnPropertyDescriptor(properties, key)!.value
+        }
+        expect(node, path).toEqual({ minLength: 2 })
+      }
+      for (const shared of [
+        Object.prototype,
+        Object.prototype.toString,
+        Object.prototype.valueOf,
+      ]) {
+        expect(Object.keys(shared)).toEqual([])
+      }
+    } finally {
+      for (const shared of [
+        Object.prototype,
+        Object.prototype.toString,
+        Object.prototype.valueOf,
+      ]) {
+        for (const key of Object.keys(shared)) delete (shared as Record<string, unknown>)[key]
+      }
+    }
+
+    const { validator } = compileJsonSchema(
+      rulesSchema([{ path: 'toString.x', rules: { minLength: 2 } }]),
+    )
+    expect(messages(await run(validator, { toString: { x: 'a' } }))).toEqual([
+      ['toString.x', 'Use at least 2 characters'],
+    ])
+    expect(await run(validator, {})).toEqual({ value: {} })
+  })
+
   it('gives a schema that compileJsonSchema reads with no issues', async () => {
     const { validator, issues } = compileJsonSchema(
       rulesSchema([
