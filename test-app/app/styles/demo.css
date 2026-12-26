@@ -293,6 +293,7 @@ body:has(> .demo) {
 
   /* The ring of a pie chart has a fixed inner radius: a lower chart has no room for it. */
   .demo-surface [data-slot='chart'] {
-    min-height: 16rem;
+    height: 16rem;
+    aspect-ratio: auto;
   }
 }
