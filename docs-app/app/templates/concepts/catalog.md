@@ -90,3 +90,22 @@ A model can write the rules of a form as JSON Schema. `compileJsonSchema(schema)
 Standard Schema validator from it. It does not read `pattern`, because a regular expression
 from a model can stop the page. Each keyword that it does not read is in `issues`. The server
 must validate the data again.
+
+## Catalogs from other libraries
+
+A library can ship its own catalog and registry. Merge them with `mergeCatalogs` and
+`mergeRegistries`, as you merge the add-ons.
+
+| Package                                                                                               | Components                                                   | What it gives                                                                                         |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [`@ember-lattice/marquetry`](https://github.com/joegaudet/ember-lattice/tree/main/packages/marquetry) | `LatticeGrid`, `LatticeList`, `LatticeBoard`, `LatticeSheet` | A virtual data grid, list, board and spreadsheet from [Lattice](https://joegaudet.com/ember-lattice/) |
+
+```ts
+import { mergeCatalogs } from '@ember-marquetry/core'
+import { mergeRegistries } from '@ember-marquetry/ember'
+import { catalog, registry } from '@ember-marquetry/joinery'
+import { latticeCatalog, latticeRegistry } from '@ember-lattice/marquetry'
+
+export const appCatalog = mergeCatalogs(catalog, latticeCatalog)
+export const appRegistry = mergeRegistries(registry, latticeRegistry)
+```
