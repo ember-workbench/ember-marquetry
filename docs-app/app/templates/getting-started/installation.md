@@ -7,13 +7,6 @@ Ember packages are v2 addons. The repository has an example of each kind of app 
 [`examples/`](https://github.com/ember-workbench/ember-marquetry/tree/main/examples). CI builds and tests
 each one.
 
-<div class="callout">
-
-**Not on npm yet.** Joinery is on npm, but Marquetry is not on npm yet. Until the first release
-of Marquetry, use the steps that the example apps use in the repository.
-
-</div>
-
 ## Add the packages
 
 ```bash
