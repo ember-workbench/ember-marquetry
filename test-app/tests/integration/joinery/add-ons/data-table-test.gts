@@ -1,5 +1,6 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'test-app/tests/helpers'
+import { settled } from '@ember/test-helpers'
 import { a11yAudit } from 'ember-a11y-testing/test-support'
 import { DataTableHarness } from '@ember-joinery/data-table/test-support'
 import { mergeCatalogs } from '@ember-marquetry/core'
@@ -155,6 +156,34 @@ module('Integration | joinery | add-ons | DataTable', function (hooks) {
     await table.toggleRow(2)
     assert.deepEqual(table.selectedRows, [2])
     assert.deepEqual(scene.state, {})
+    await a11yAudit()
+  })
+
+  test('it shows the last page that exists when a filter or new rows make the pages fewer', async function (assert) {
+    const props = (rows: unknown) => ({
+      root: {
+        type: 'DataTable',
+        props: { columns, rows, rowKey: 'id', filter: true, pageSize: 1 },
+      },
+    })
+    const scene = await renderSpec(props(payments), options)
+    const table = new DataTableHarness('root')
+    await table.nextPage()
+    await table.nextPage()
+    assert.deepEqual(table.rowIds, ['p3'])
+
+    await table.filter('ken')
+    assert.deepEqual(table.rowIds, ['p1'])
+    assert.false(table.canPreviousPage)
+    assert.false(table.canNextPage)
+
+    await table.filter('')
+    await table.nextPage()
+    await table.nextPage()
+    assert.deepEqual(table.rowIds, ['p3'])
+    scene.spec = { ...scene.spec, elements: props(payments.slice(0, 2)) }
+    await settled()
+    assert.strictEqual(table.rowIds.length, 1, 'the table shows a page with a row')
     await a11yAudit()
   })
 })

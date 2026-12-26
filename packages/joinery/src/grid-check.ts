@@ -26,11 +26,19 @@ function declared(areas: unknown): Set<string> | null {
   const names = new Set<string>()
   const rows = cascade(areas as Responsive<string[][]>, [])
   for (const breakpoint of BREAKPOINTS) {
+    const value: unknown = rows[breakpoint]
     // An expression, or rows that the schema refuses: the catalog reports those.
-    if (rows[breakpoint].length > 0 && checkAreas(rows[breakpoint]) !== null) return null
-    for (const name of areaNames(rows[breakpoint])) names.add(name)
+    if (!Array.isArray(value) || (value.length > 0 && checkAreas(value) !== null)) return null
+    for (const name of areaNames(value)) names.add(name)
   }
   return names
+}
+
+/** The area that a `GridArea` child names, or `undefined` for a different element. */
+function areaOf(spec: Spec, child: string): string | undefined {
+  const part = Object.hasOwn(spec.elements, child) ? spec.elements[child] : undefined
+  const area = part?.props?.['area']
+  return part?.type === 'GridArea' && typeof area === 'string' ? area : undefined
 }
 
 /**
@@ -45,9 +53,8 @@ export function validateGridAreas(spec: Spec): GridAreaIssue[] {
     const names = declared(element.props?.['areas'])
     if (!names) continue
     for (const child of element.children) {
-      const part = Object.hasOwn(spec.elements, child) ? spec.elements[child] : undefined
-      const area = part?.props?.['area']
-      if (part?.type !== 'GridArea' || typeof area !== 'string' || names.has(area)) continue
+      const area = areaOf(spec, child)
+      if (area === undefined || names.has(area)) continue
       issues.push({
         elementId,
         child,

@@ -105,4 +105,9 @@ describe('validateGridAreas', () => {
     expect(issues(null)).toEqual([])
     expect(issues([['x', 'y'], ['x']])).toEqual([])
   })
+  it('skips a breakpoint whose value is not a list of rows', () => {
+    for (const areas of [{ base: 5 }, { base: null }, { base: {} }, { md: true }, { base: [5] }]) {
+      expect(issues(areas), JSON.stringify(areas)).toEqual([])
+    }
+  })
 })

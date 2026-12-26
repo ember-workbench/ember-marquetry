@@ -126,6 +126,9 @@ export const toggleProps = (props: A2ui<'ChoicePicker'>): Inputs<'ToggleGroup'> 
   }
 }
 
+/** A list of one value, or an empty list for no value. */
+const listOf = (value: unknown): unknown[] => (value === '' || value == null ? [] : [value])
+
 /**
  * The A2UI value of a ChoicePicker is a list. A Joinery control with one value writes a string,
  * and "" for no value.
@@ -133,7 +136,7 @@ export const toggleProps = (props: A2ui<'ChoicePicker'>): Inputs<'ToggleGroup'> 
 export const writeList =
   (update: Args['update']): Args['update'] =>
   (prop, value) =>
-    update(prop, Array.isArray(value) ? value : value === '' || value == null ? [] : [value])
+    update(prop, Array.isArray(value) ? value : listOf(value))
 
 /** Writes the Joinery prop `from` to the binding of the A2UI prop `to`. */
 export const writeAs =

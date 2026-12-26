@@ -37,6 +37,24 @@ const locale = z
   .optional()
   .describe('The BCP 47 locale of the formats, such as "en-US". Default: the browser locale.')
 
+/** The props that limit the rows that show. */
+const paging = {
+  filter: z.boolean().optional().describe('Default: false. Shows a box that filters the rows.'),
+  filterPlaceholder: z.string().optional(),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('The number of rows on a page. Without it, all rows show on one page.'),
+}
+
+const selecting = {
+  selectable: z.boolean().optional().describe('Default: false. Shows a checkbox on each row.'),
+  selection: z.array(z.string()).optional().describe('The row keys of the selected rows. Bind it.'),
+}
+
 /** The data table add-on: `@ember-marquetry/joinery/data-table`. */
 export function dataTableDefinitions() {
   return {
@@ -51,26 +69,8 @@ export function dataTableDefinitions() {
           .optional()
           .describe('The key of the row value that identifies the row. Default: the row index.'),
         caption: z.string().optional(),
-        filter: z
-          .boolean()
-          .optional()
-          .describe('Default: false. Shows a box that filters the rows.'),
-        filterPlaceholder: z.string().optional(),
-        pageSize: z
-          .number()
-          .int()
-          .min(1)
-          .max(100)
-          .optional()
-          .describe('The number of rows on a page. Without it, all rows show on one page.'),
-        selectable: z
-          .boolean()
-          .optional()
-          .describe('Default: false. Shows a checkbox on each row.'),
-        selection: z
-          .array(z.string())
-          .optional()
-          .describe('The row keys of the selected rows. Bind it.'),
+        ...paging,
+        ...selecting,
         currency,
         locale,
       }),

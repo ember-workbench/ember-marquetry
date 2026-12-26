@@ -17,25 +17,27 @@ function numberOf(value: Value): number | null {
   return Number.isFinite(number) ? number : null
 }
 
+function formatDate(value: Value, locale: string | undefined): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  // UTC: an ISO date with no time is midnight UTC, and must keep its day.
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date)
+}
+
+/** The options of `Intl` for a format of numbers, or `null` for a format of text. */
+function numberStyle(format: CellFormat, currency: string): Intl.NumberFormatOptions | null {
+  if (format === 'number') return {}
+  if (format === 'percent') return { style: 'percent' }
+  return format === 'currency' ? { style: 'currency', currency } : null
+}
+
 function formatted(value: Value, format: CellFormat, options: FormatOptions): string | null {
-  const { locale } = options
-  if (format === 'date') {
-    if (typeof value !== 'string' && typeof value !== 'number') return null
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return null
-    // UTC: an ISO date with no time is midnight UTC, and must keep its day.
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date)
-  }
+  if (format === 'date') return formatDate(value, options.locale)
   const number = numberOf(value)
-  if (number === null) return null
-  if (format === 'number') return new Intl.NumberFormat(locale).format(number)
-  if (format === 'percent')
-    return new Intl.NumberFormat(locale, { style: 'percent' }).format(number)
-  if (format === 'currency') {
-    const currency = options.currency ?? 'USD'
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(number)
-  }
-  return null
+  const style = numberStyle(format, options.currency ?? 'USD')
+  if (number === null || style === null) return null
+  return new Intl.NumberFormat(options.locale, style).format(number)
 }
 
 /**
