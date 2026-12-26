@@ -7,5 +7,17 @@
   },
   "tracker": {
     "pagesUrl": "https://ember-workbench.dev/marquetry"
+  },
+  "quality": {
+    "gate": {
+      "min": 95,
+      "margin": 1,
+      "packages": {
+        "docs-app": 76,
+        "test-app": 60,
+        "examples/server-node": 67,
+        "examples/ember-vite-basic": 79
+      }
+    }
   }
 }
