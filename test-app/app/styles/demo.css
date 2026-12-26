@@ -1,10 +1,14 @@
 /*
  * The playground (components/playground.gts): a prompt panel, a wide canvas and the inspector.
- * The design is the live page of examples/ember-vite-basic. Each rule is under `.demo`, so the
+ * The shared header and footer of the Workbench go around it. Each rule is under `.demo`, so the
  * tests of the packages see no change.
  */
 html:has(> body > .demo) {
   background: var(--background);
+}
+
+html.dark:has(> body > .demo) {
+  background: #1b1c1e;
 }
 
 html.dark:has(> body > .demo) {
@@ -16,29 +20,36 @@ body:has(> .demo) {
 }
 
 /*
- * The brand of the site: the tokens at the top of docs/site/site.css. The site is plain HTML and
- * the demo is a Vite build, so the demo has a copy of the few tokens that it uses. The demo sets
- * Joinery's own tokens to the teal accent, as the guide does: it does not change Joinery.
+ * The colours of the site (docs/site/workbench-landing.css). The demo sets Joinery's own tokens to
+ * them: it does not change Joinery. It starts dark, and the theme switch shows the light mode.
  */
 .demo {
-  --font-sans:
-    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --demo-ink: #0d1413;
-  --demo-ink-text: #eef6f5;
-  --demo-ink-muted: #c4d3d1;
+  --font-sans: 'Mona Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --demo-accent: #0f766e;
   --primary: #0f766e;
   --primary-foreground: #ffffff;
   --ring: #0f766e;
 }
 
-/* Dark mode, and the band of the header, which is dark in the two schemes. */
-.dark .demo,
-.demo .dark {
-  --demo-accent: #2dd4bf;
-  --primary: #2dd4bf;
-  --primary-foreground: #0d1413;
-  --ring: #2dd4bf;
+.dark .demo {
+  --background: #1b1c1e;
+  --foreground: #ededee;
+  --card: #232427;
+  --card-foreground: #ededee;
+  --popover: #232427;
+  --popover-foreground: #ededee;
+  --muted: #232427;
+  --muted-foreground: #a9acb1;
+  --secondary: #2b2c30;
+  --secondary-foreground: #ededee;
+  --accent: #2b2c30;
+  --accent-foreground: #ededee;
+  --border: #37383c;
+  --input: #46484e;
+  --demo-accent: #7fbab4;
+  --primary: #7fbab4;
+  --primary-foreground: #1b1c1e;
+  --ring: #7fbab4;
 }
 
 .demo {
@@ -50,87 +61,33 @@ body:has(> .demo) {
   -webkit-font-smoothing: antialiased;
 }
 
-.demo a {
+.demo main a {
   color: var(--demo-accent);
   text-underline-offset: 0.2em;
-}
-
-.demo-band {
-  position: relative;
-  isolation: isolate;
-  padding: 0 1.5rem;
-  background: var(--demo-ink);
-  color: var(--demo-ink-text);
-}
-
-/* The teal glow of the hero of the site. */
-.demo-band::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(40rem 12rem at 80% 0%, rgb(20 184 166 / 0.22), transparent 70%);
-}
-
-.demo-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3.5rem;
-  border-bottom: 1px solid rgb(255 255 255 / 0.1);
-}
-
-.demo .demo-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--demo-ink-text);
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.demo-nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: clamp(0.75rem, 2vw, 1.25rem);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.demo-nav ul a {
-  color: var(--demo-ink-muted);
-  font-size: 0.925rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.demo-nav ul a:hover {
-  color: var(--demo-ink-text);
 }
 
 .demo-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.5rem 0;
-}
-
-.demo-header .demo-muted {
-  color: var(--demo-ink-muted);
+  padding: 2.5rem 1.5rem 0.5rem;
 }
 
 .demo-header h1 {
   margin: 0;
-  color: var(--demo-ink-text);
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: 2rem;
+  font-weight: 500;
   letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.demo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .demo-header p {
@@ -255,7 +212,7 @@ body:has(> .demo) {
   font-weight: 600;
 }
 
-.demo a:focus-visible,
+.demo main a:focus-visible,
 .demo-theme-option:focus-visible,
 .demo-recording:focus-visible {
   outline: 2px solid var(--ring);
@@ -332,5 +289,10 @@ body:has(> .demo) {
 
   .demo-empty {
     min-height: 13rem;
+  }
+
+  /* The ring of a pie chart has a fixed inner radius: a lower chart has no room for it. */
+  .demo-surface [data-slot='chart'] {
+    min-height: 16rem;
   }
 }

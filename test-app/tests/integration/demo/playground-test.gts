@@ -104,20 +104,26 @@ module('Integration | demo | playground', function (hooks) {
     sessionStorage.clear()
   })
 
-  test('the header is the nav of the site: the logo, the links and the theme switch', async function (assert) {
+  test('the header and the footer are those of the Workbench sites, with the search and the theme switch', async function (assert) {
     await render(<template><Playground /></template>)
 
-    // The logo file of the site, as it is in docs/site/logo.svg: not a copy in the template.
-    await page.attributeOf('[data-test-brand] img', 'src').should.equal('/logo.svg')
-    await page.attributeOf('[data-test-brand] img', 'alt').should.equal('')
-    await page.textOf('[data-test-brand]').should.equal('Marquetry')
-    await page.attributeOf('[data-test-brand]', 'href').should.equal('../')
-    await page.textOf('nav[aria-label="Site"] a[href="../guide/"]').should.equal('Guide')
+    const site = 'https://ember-workbench.dev/marquetry/'
+    await page.textOf('.wb-header .wb-tool').should.equal('Marquetry')
+    await page.attributeOf('.wb-header .wb-tool', 'href').should.equal(site)
+    await page.textOf(`nav[aria-label="Site"] a[href="${site}guide/"]`).should.equal('Guide')
     await page
       .textOf('nav[aria-label="Site"] a[href="https://github.com/ember-workbench/ember-marquetry"]')
       .should.equal('GitHub')
+    await page.countOf('.wb-header [data-workbench-search]').should.equal(1)
+    await page.countOf('.wb-footer [data-workbench-search]').should.equal(1)
     await page.countOf('[data-test-theme]').should.equal(3)
     await auditLightAndDark(assert)
+  })
+
+  test('the page starts dark, as each Workbench page', async function (assert) {
+    await render(<template><Playground /></template>)
+    assert.true(document.documentElement.classList.contains('dark'))
+    await page.attributeOf('[data-test-theme="dark"]', 'aria-pressed').should.equal('true')
   })
 
   test('the accent is the teal of the site, in light and dark mode', async function (assert) {
@@ -135,11 +141,9 @@ module('Integration | demo | playground', function (hooks) {
     assert.strictEqual(color('[data-test-mode="key"]', 'backgroundColor'), 'rgb(15, 118, 110)')
     assert.strictEqual(color('[data-test-mode="key"]', 'color'), 'rgb(255, 255, 255)')
     root.classList.add('dark')
-    assert.strictEqual(color('[data-test-generate]', 'backgroundColor'), 'rgb(45, 212, 191)')
-    assert.strictEqual(color('[data-test-generate]', 'color'), 'rgb(13, 20, 19)')
+    assert.strictEqual(color('[data-test-generate]', 'backgroundColor'), 'rgb(127, 186, 180)')
+    assert.strictEqual(color('[data-test-generate]', 'color'), 'rgb(27, 28, 30)')
     root.classList.remove('dark')
-    // The band of the header is dark in the two schemes, as the hero of the site.
-    assert.strictEqual(color('[data-test-band]', 'backgroundColor'), 'rgb(13, 20, 19)')
     await auditLightAndDark(assert)
   })
 
@@ -164,7 +168,13 @@ module('Integration | demo | playground', function (hooks) {
     await page.clickOn('[data-test-theme="light"]')
     assert.false(root.classList.contains('dark'))
     await page.clickOn('[data-test-theme="system"]')
-    assert.strictEqual(localStorage.getItem('marquetry-demo-theme'), null, 'system keeps nothing')
+    assert.strictEqual(localStorage.getItem('marquetry-demo-theme'), 'system')
+    await page.clickOn('[data-test-theme="dark"]')
+    assert.strictEqual(
+      localStorage.getItem('marquetry-demo-theme'),
+      null,
+      'dark is the default, so it keeps nothing',
+    )
     await auditLightAndDark(assert)
   })
 

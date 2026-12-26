@@ -6,19 +6,20 @@ export type ThemeChoice = 'light' | 'dark' | 'system'
 const KEY = 'marquetry-demo-theme'
 const query = () => window.matchMedia?.('(prefers-color-scheme: dark)')
 
-// Storage can throw (private mode, blocked site data). The theme then is not kept.
+// The playground starts dark, as each Workbench page. Storage can throw (private mode, blocked site
+// data). The theme then is not kept.
 function read(): ThemeChoice {
   try {
     const value = localStorage.getItem(KEY)
-    return value === 'light' || value === 'dark' ? value : 'system'
+    return value === 'light' || value === 'system' ? value : 'dark'
   } catch {
-    return 'system'
+    return 'dark'
   }
 }
 
 function write(choice: ThemeChoice) {
   try {
-    if (choice === 'system') localStorage.removeItem(KEY)
+    if (choice === 'dark') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, choice)
   } catch {
     // The choice applies to this page only.

@@ -26,6 +26,11 @@ scripts/workbench-footer/
 docs/site/workbench-footer.css
 docs-app/app/styles/workbench-footer.css
 docs-app/app/components/workbench-footer.gts
+docs-app/app/components/workbench-header.gts
+docs-app/app/styles/workbench-guide.css
+docs/site/workbench-landing.css
+test-app/app/components/workbench-footer.gts
+test-app/app/components/workbench-header.gts
 # The skillsaw pages (the plan) and the files that the skillsaw CLI writes. The CLI checks the
 # bytes. docs/site/docs/ is the copy that pages.yml makes for the site.
 docs/prd/

@@ -7,6 +7,8 @@ import '@ember-joinery/ember/tokens.css'
 import '@ember-joinery/ember/joinery.css'
 import '@ember-marquetry/joinery/marquetry.css'
 import './styles/demo.css'
+// The shared header and footer of the Workbench: the copy of the kit (workbench-footer.json).
+import '../../scripts/workbench-footer/footer.css'
 import { setupMarquetryForms } from '@ember-marquetry/formwright'
 
 setupMarquetryForms()

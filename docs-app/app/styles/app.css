@@ -1,12 +1,15 @@
 /*
- * The Marquetry guide: the layout and type of the Joinery guide, with the Marquetry accent.
+ * The Marquetry guide. The look comes from workbench-guide.css, the shared styles of the
+ * Workbench guides; this file has the parts that they do not have. The colours here are the light
+ * colours, which the tests audit (`.light` on <html>). A reader always gets the dark ones.
  *
  * Cascade layers: the first declared loses. Each rule here is in `guide`, below Joinery's own
  * `joinery` layer, so where a Joinery component renders, its rules win over the guide's,
  * whatever their specificity. app.ts imports this file first, so this statement is the first
- * layer declaration on the page and fixes the order.
+ * layer declaration on the page and fixes the order. The shared styles are in `workbench-guide`
+ * (workbench-guide-css.mjs): they win over the guide's, and Joinery's win over them.
  */
-@layer properties, guide, joinery;
+@layer properties, guide, workbench-guide, joinery;
 
 @layer guide {
   :root {
@@ -23,39 +26,12 @@
     --g-coral: #c81e3a;
     --g-code-bg: #f8f7f4;
     --g-gutter: 16px;
-    color-scheme: light dark;
-  }
-
-  /* Dark follows the system, unless <html> has shadcn's `.dark` class or a `.light` one. */
-  @media (prefers-color-scheme: dark) {
-    :root:not(.light) {
-      --g-bg: #12110f;
-      --g-surface: #1a1916;
-      --g-fg: #ece9e3;
-      --g-muted: #a8a196;
-      --g-border: #2c2a26;
-      --g-accent: #2dd4bf;
-      --g-accent-soft: rgb(45 212 191 / 0.12);
-      --g-coral: #fb7185;
-      --g-code-bg: #161512;
-    }
+    /* The light teal of the logo, for the links of the dark guide (workbench-guide.css). */
+    --wb-tool: #7fbab4;
   }
 
   :root.light {
     color-scheme: light;
-  }
-
-  :root.dark {
-    --g-bg: #12110f;
-    --g-surface: #1a1916;
-    --g-fg: #ece9e3;
-    --g-muted: #a8a196;
-    --g-border: #2c2a26;
-    --g-accent: #2dd4bf;
-    --g-accent-soft: rgb(45 212 191 / 0.12);
-    --g-coral: #fb7185;
-    --g-code-bg: #161512;
-    color-scheme: dark;
   }
 
   /*
@@ -84,77 +60,9 @@
     }
   }
 
-  /* Anchor jumps land below the sticky header. */
-  html {
-    scroll-padding-top: 5rem;
-  }
-
-  /* ---- header and layout ------------------------------------------------------------- */
-
-  .guide-header {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.7rem clamp(var(--g-gutter), 3vw, 2rem);
-    border-bottom: 1px solid var(--g-border);
-  }
-
-  /*
-   * The blur is on a layer behind the header, not on the header. A backdrop-filter makes the
-   * fixed Scribe palette fit in the header box, not in the window.
-   */
-  .guide-header::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: color-mix(in srgb, var(--g-bg) 85%, transparent);
-    backdrop-filter: blur(12px);
-  }
-
-  .guide-brand {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .guide-tag {
-    padding: 0.05rem 0.5rem;
-    border-radius: 999px;
-    background: var(--g-accent-soft);
-    color: var(--g-accent);
-    font-size: 0.75rem;
-    font-weight: 700;
-  }
-
-  .guide-header nav {
-    display: flex;
-    gap: 1.25rem;
-  }
-
-  .guide-header nav a {
-    color: var(--g-muted);
-    font-weight: 500;
-    text-decoration: none;
-  }
-
-  .guide-header nav a:hover {
-    color: var(--g-fg);
-  }
-
   /* ---- the Scribe palette (guide-palette.gts) ----------------------------------------- */
 
-  .guide-header nav {
-    align-items: center;
-  }
-
-  /* Joinery's tokens take the guide's colours, so the palette follows the light and dark guide. */
+  /* Joinery's tokens take the guide's colours, so the palette looks like the guide. */
   .guide-palette {
     --background: var(--g-bg);
     --foreground: var(--g-fg);
@@ -165,38 +73,13 @@
     --accent: var(--g-accent-soft);
     --accent-foreground: var(--g-fg);
     --primary: var(--g-accent);
+    --primary-foreground: var(--g-bg);
     --border: var(--g-border);
     --input: var(--g-border);
     --ring: var(--g-accent);
   }
 
-  .guide-search {
-    gap: 0.75rem;
-    color: var(--g-muted);
-  }
-
-  .guide-search-keys {
-    display: inline-flex;
-    gap: 0.15rem;
-  }
-
-  /* A phone has no keyboard shortcut to show. */
-  @media (max-width: 760px) {
-    .guide-search-keys,
-    .guide-search-more {
-      display: none;
-    }
-
-    /* The links go on a second line, so the page does not scroll to the side. */
-    .guide-header {
-      flex-wrap: wrap;
-    }
-
-    .guide-header nav {
-      flex-wrap: wrap;
-      gap: 0.5rem 0.75rem;
-    }
-  }
+  /* ---- layout ------------------------------------------------------------------------- */
 
   .guide-layout {
     display: grid;
@@ -268,13 +151,6 @@
   .guide-main {
     min-width: 0;
     padding: 1.5rem 0 5rem;
-  }
-
-  /* The Ember Workbench footer (workbench-footer.css): the accent and the width of the guide. */
-  .wb-footer {
-    --wb-accent: var(--g-accent);
-    --wb-gutter: clamp(var(--g-gutter), 3vw, 2rem);
-    --wb-max: calc(1240px - 2 * var(--wb-gutter));
   }
 
   @media (max-width: 860px) {
@@ -441,8 +317,8 @@
   }
 
   .callout--tip {
-    border-left-color: #0369a1;
-    background: rgb(3 105 161 / 0.1);
+    border-left-color: var(--g-muted);
+    background: color-mix(in srgb, var(--g-muted) 10%, transparent);
   }
 
   .callout p {
@@ -486,7 +362,6 @@
     border-radius: 16px;
     overflow: hidden;
     background: var(--g-surface);
-    box-shadow: 0 18px 50px -30px rgb(15 118 110 / 0.4);
   }
 
   /*
@@ -625,12 +500,19 @@
     color: var(--g-muted);
   }
 
-  /* The copy button, in the page's Joinery theme, kept in view as the code scrolls. */
+  /*
+   * The copy button, in the page's Joinery theme, in a row of its own that stays in view as the
+   * code scrolls. The row is opaque, so the button never covers code.
+   */
   .example-copy {
     position: sticky;
-    float: right;
-    top: 0.6rem;
-    margin: 0.6rem 0.6rem 0 0;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.5rem 0.6rem 0.25rem;
+    background: var(--g-code-bg);
   }
 
   /* Announced to screen readers; the button's own label shows it on screen. */
@@ -749,10 +631,8 @@
 
   .api-kind {
     color: var(--g-accent);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.85rem;
+    font-weight: 500;
   }
 
   .api-extends {
@@ -767,6 +647,23 @@
    */
   .api-export > section > div > .typedoc__declaration > .typedoc__declaration-name {
     display: none !important;
+  }
+}
+
+/* Parts of this guide that the shared styles do not know. */
+@layer workbench-guide {
+  /* The active page has its box in the sidebar, which clips what is outside it. */
+  .guide-layout > .guide-sidebar {
+    margin-left: -12px;
+    padding-left: 12px;
+  }
+
+  /* The name of a module is in its summary line, not above a section of the page. */
+  .guide-prose .api-module-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0;
   }
 }
 

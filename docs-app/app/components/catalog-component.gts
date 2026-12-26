@@ -17,8 +17,10 @@ interface CatalogComponentSignature {
 }
 
 const SCHEMA = guideCatalog.jsonSchema()
-const TOKENS = htmlSafe(stageTokens(DEFAULT_THEME))
-/** The page's own theme, for the props table: Joinery's style sheets apply in a stage only. */
+/**
+ * The page's own theme, for the example and the props table: Joinery's style sheets apply in a
+ * stage only.
+ */
 const PAGE_DARK = pageIsDark()
 const PAGE_TOKENS = htmlSafe(stageTokens({ ...DEFAULT_THEME, dark: PAGE_DARK }))
 const noop = () => undefined
@@ -90,10 +92,10 @@ export class CatalogComponent extends Component<CatalogComponentSignature> {
             <span class="example-title">Example</span>
           </figcaption>
           <div
-            class="example-preview guide-stage"
+            class="example-preview guide-stage {{if PAGE_DARK 'dark'}}"
             data-style={{DEFAULT_THEME.style}}
             data-full-width="true"
-            style={{TOKENS}}
+            style={{PAGE_TOKENS}}
           >
             <Render
               @spec={{this.example.spec}}
