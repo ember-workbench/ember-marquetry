@@ -79,6 +79,14 @@ function waits(thread: Thread): boolean {
   )
 }
 
+const errorEvent = (error: unknown): AgentEvent => ({
+  type: 'error',
+  message: error instanceof Error ? error.message : String(error),
+})
+
+const finishEvent = (aborted: boolean): AgentEvent =>
+  aborted ? { type: 'finish', aborted: true } : { type: 'finish' }
+
 /**
  * A chat thread with an agent: the messages, a composer, and a stop button while a reply
  * streams. Each message part has its component: markdown text, reasoning, surfaces with
@@ -213,14 +221,10 @@ export class Chat extends Component<ChatSignature> implements ChatContext {
       }
     } catch (error) {
       // An error after an abort is the result of the abort.
-      if (!controller.signal.aborted) {
-        apply({ type: 'error', message: error instanceof Error ? error.message : String(error) })
-      }
+      if (!controller.signal.aborted) apply(errorEvent(error))
     } finally {
       // A transport that stops with no `finish` or `error` still ends the message.
-      if (this.#base.status === 'streaming') {
-        apply(controller.signal.aborted ? { type: 'finish', aborted: true } : { type: 'finish' })
-      }
+      if (this.#base.status === 'streaming') apply(finishEvent(controller.signal.aborted))
       this.#endRun(controller)
     }
   }

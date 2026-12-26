@@ -1,6 +1,6 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'test-app/tests/helpers'
-import { render, settled, waitUntil } from '@ember/test-helpers'
+import { render, rerender, settled, waitUntil } from '@ember/test-helpers'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { tracked } from '@glimmer/tracking'
@@ -18,6 +18,8 @@ import { Chat, type ToolComponentSignature } from '@ember-marquetry/chat'
 import { ChatHarness, scriptedTransport } from '@ember-marquetry/chat/test-support'
 import { catalog, registry } from '@ember-marquetry/joinery'
 import { RenderHarness } from '@ember-marquetry/test-support'
+import { catalog as demoCatalog, makeSpec } from '../../fixtures/catalog'
+import { registry as demoRegistry } from '../../fixtures/registry.gts'
 
 const start: AgentEvent = { type: 'run-start' }
 const finish: AgentEvent = { type: 'finish' }
@@ -110,6 +112,30 @@ module('Integration | chat | Chat', function (hooks) {
     assert.strictEqual(chat.messages[1]?.status, 'aborted')
     assert.strictEqual(chat.messages[1]?.text, 'Partial')
     assert.false(chat.sendButton.disabled)
+    await a11yAudit()
+  })
+
+  test('a part keeps its element while it streams', async function (assert) {
+    const transport = scriptedTransport()
+    transport.push(start, say('First.\n\nSec'))
+    await render(
+      <template>
+        <Chat @transport={{transport}} @catalog={{catalog}} @registry={{registry}} />
+      </template>,
+    )
+    const chat = new ChatHarness()
+    const sent = chat.send('Hi')
+    await waitUntil(() => chat.messages[1]?.text === 'First. Sec')
+    const first = chat.messages[1]!.element.querySelector('p')
+
+    transport.push(say('ond.'))
+    await waitUntil(() => chat.messages[1]?.text === 'First. Second.')
+    assert.strictEqual(chat.messages[1]!.element.querySelector('p'), first)
+    transport.push({ type: 'text', messageId: 'other', delta: 'More.' }, finish)
+    transport.end()
+    await sent
+    assert.deepEqual(chat.messages[1]!.parts, ['text', 'text'])
+    assert.strictEqual(chat.messages[1]!.element.querySelector('p'), first)
     await a11yAudit()
   })
 
@@ -372,6 +398,118 @@ module('Integration | chat | Chat', function (hooks) {
     const surface = findSurface(transport.threads[1]!, 'main')
     assert.deepEqual(surface?.spec.state, { city: 'Oslo' })
     await a11yAudit()
+  })
+
+  /** A thread of the owner with one part. The agent gives the same id to the message of each thread. */
+  const threadOf = (part: MessagePart): Thread => ({
+    ...emptyThread(),
+    messages: [{ id: 'm1', role: 'assistant', status: 'done', parts: [part] }],
+  })
+
+  test('with @thread, another surface in the same place gets its own <Render>', async function (assert) {
+    const surfaceOf = (surfaceId: string) =>
+      threadOf({
+        type: 'surface',
+        surfaceId,
+        errors: [],
+        spec: makeSpec(
+          'main',
+          {
+            main: { type: 'Stack', children: ['remove', 'ping'] },
+            remove: {
+              type: 'Button',
+              props: { label: 'Remove' },
+              on: { press: { action: 'remove', params: { id: 1 } } },
+            },
+            ping: {
+              type: 'Button',
+              props: { label: 'Ping' },
+              on: {
+                press: [
+                  { action: 'ping' },
+                  { action: 'state.set', params: { path: '/done', value: true } },
+                ],
+              },
+            },
+          },
+          { done: false },
+        ),
+      })
+    class Owner {
+      @tracked thread = surfaceOf('s1')
+      changes: Thread[] = []
+      onThreadChange = (thread: Thread) => void this.changes.push(thread)
+    }
+    const owner = new Owner()
+    const none = () => {}
+    let answer = none
+    const calls: string[] = []
+    const actions = {
+      remove: () => void calls.push('remove'),
+      ping: () => new Promise<void>(resolve => (answer = resolve)),
+    }
+    const transport = scriptedTransport()
+    await render(
+      <template>
+        <Chat
+          @thread={{owner.thread}}
+          @onThreadChange={{owner.onThreadChange}}
+          @transport={{transport}}
+          @catalog={{demoCatalog}}
+          @registry={{demoRegistry}}
+          @actions={{actions}}
+        />
+      </template>,
+    )
+    const surface = new RenderHarness()
+    await surface.press('remove')
+    assert.true(surface.isConfirmOpen)
+
+    owner.thread = surfaceOf('s1')
+    await settled()
+    assert.true(surface.isConfirmOpen, 'the same surface keeps its dialog')
+
+    owner.thread = surfaceOf('s2')
+    await settled()
+    assert.false(surface.isConfirmOpen, 'the other surface has no dialog')
+    assert.deepEqual(calls, [])
+    await a11yAudit()
+
+    // The handler of an action of the second surface answers when the third one shows.
+    const pressed = surface.press('ping')
+    await waitUntil(() => answer !== none)
+    owner.thread = surfaceOf('s3')
+    await rerender()
+    answer()
+    await pressed
+    assert.deepEqual(owner.changes, [], 'the action writes no state of the third surface')
+  })
+
+  test('with @thread, another reasoning in the same place is closed', async function () {
+    const reasoningOf = (id: string, text: string) => threadOf({ type: 'reasoning', id, text })
+    class Owner {
+      @tracked thread = reasoningOf('r1', 'The first')
+    }
+    const owner = new Owner()
+    const transport = scriptedTransport()
+    await render(
+      <template>
+        <Chat
+          @thread={{owner.thread}}
+          @transport={{transport}}
+          @catalog={{catalog}}
+          @registry={{registry}}
+        />
+      </template>,
+    )
+    const chat = new ChatHarness()
+    await chat.clickOn('[data-test-mq-part="reasoning"] button')
+    owner.thread = reasoningOf('r1', 'The first text')
+    await settled()
+    await chat.textOf('[data-test-mq-part="reasoning"]').should.include('The first text')
+    owner.thread = reasoningOf('r2', 'The second text')
+    await settled()
+    await chat.textOf('[data-test-mq-part="reasoning"]').should.not.include('The second text')
   })
 
   test('reasoning shows in a closed region', async function (assert) {

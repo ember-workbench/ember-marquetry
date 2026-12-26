@@ -23,26 +23,36 @@ function inline<T extends Inline['type']>(part: Inline, type: T): Of<Inline, T> 
 
 const is = (a: unknown, b: unknown): boolean => a === b
 
-const Inlines: TOC<{ Args: { inlines: Inline[] } }> = <template>
-  {{~#each @inlines as |part|~}}
-    {{~#let (inline part "text") as |p|~}}{{~#if p~}}{{p.text}}{{~/if~}}{{~/let~}}
-    {{~#let (inline part "strong") as |p|~}}
+/** Text, or an inline part that holds only text styles. */
+const StyledPart: TOC<{ Args: { part: Inline } }> = <template>
+    {{~#let (inline @part "text") as |p|~}}{{~#if p~}}{{p.text}}{{~/if~}}{{~/let~}}
+    {{~#let (inline @part "strong") as |p|~}}
       {{~#if p~}}<strong><Inlines @inlines={{p.children}} /></strong>{{~/if~}}
     {{~/let~}}
-    {{~#let (inline part "emphasis") as |p|~}}
+    {{~#let (inline @part "emphasis") as |p|~}}
       {{~#if p~}}<em><Inlines @inlines={{p.children}} /></em>{{~/if~}}
     {{~/let~}}
-    {{~#let (inline part "delete") as |p|~}}
+    {{~#let (inline @part "delete") as |p|~}}
       {{~#if p~}}<del><Inlines @inlines={{p.children}} /></del>{{~/if~}}
     {{~/let~}}
-    {{~#let (inline part "code") as |p|~}}{{~#if p~}}<code>{{p.text}}</code>{{~/if~}}{{~/let~}}
-    {{~#let (inline part "link") as |p|~}}
+</template>
+
+/** Code, a link, an image or a line break. */
+const EmbeddedPart: TOC<{ Args: { part: Inline } }> = <template>
+    {{~#let (inline @part "code") as |p|~}}{{~#if p~}}<code>{{p.text}}</code>{{~/if~}}{{~/let~}}
+    {{~#let (inline @part "link") as |p|~}}
       {{~#if p~}}
         <a href={{p.href}} rel="noopener noreferrer"><Inlines @inlines={{p.children}} /></a>
       {{~/if~}}
     {{~/let~}}
-    {{~#let (inline part "image") as |p|~}}{{~#if p~}}<img src={{p.src}} alt={{p.alt}} referrerpolicy="no-referrer" />{{~/if~}}{{~/let~}}
-    {{~#let (inline part "break") as |p|~}}{{~#if p~}}<br />{{~/if~}}{{~/let~}}
+    {{~#let (inline @part "image") as |p|~}}{{~#if p~}}<img src={{p.src}} alt={{p.alt}} referrerpolicy="no-referrer" />{{~/if~}}{{~/let~}}
+    {{~#let (inline @part "break") as |p|~}}{{~#if p~}}<br />{{~/if~}}{{~/let~}}
+</template>
+
+/** Each of the two components shows its types, and nothing for the other types. */
+const Inlines: TOC<{ Args: { inlines: Inline[] } }> = <template>
+  {{~#each @inlines as |part|~}}
+    <StyledPart @part={{part}} /><EmbeddedPart @part={{part}} />
   {{~/each~}}
 </template>
 
@@ -78,23 +88,31 @@ const Code: TOC<{ Args: { code: string; language: string | undefined } }> = <tem
   </CodeBlock>
 </template>
 
-/** In a tight list, a paragraph shows its text with no `<p>`. */
-const Blocks: TOC<{ Args: { blocks: Block[]; tight?: boolean } }> = <template>
-  {{#each @blocks as |block|}}
-    {{#let (as block "paragraph") as |b|}}
+/** Ember 6.12 reserves the name `@block`, so the argument is `@node`. */
+type BlockArgs = { Args: { node: Block; tight?: boolean } }
+
+/** A paragraph, a heading or code. In a tight list, a paragraph shows its text with no `<p>`. */
+const TextBlock: TOC<BlockArgs> = <template>
+  {{! This line keeps the indent of the blocks, and so the white space of the page. }}
+    {{#let (as @node "paragraph") as |b|}}
       {{#if b}}
         {{#if @tight}}<Inlines @inlines={{b.children}} />{{else}}<p><Inlines
               @inlines={{b.children}}
             /></p>{{/if}}
       {{/if}}
     {{/let}}
-    {{#let (as block "heading") as |b|}}
+    {{#let (as @node "heading") as |b|}}
       {{#if b}}<Heading @level={{b.level}} @inlines={{b.children}} />{{/if}}
     {{/let}}
-    {{#let (as block "code") as |b|}}
+    {{#let (as @node "code") as |b|}}
       {{#if b}}<Code @code={{b.text}} @language={{b.lang}} />{{/if}}
     {{/let}}
-    {{#let (as block "list") as |b|}}
+</template>
+
+/** A list or a quote: the blocks that hold blocks. */
+const NestedBlock: TOC<BlockArgs> = <template>
+  {{! This line keeps the indent of the blocks, and so the white space of the page. }}
+    {{#let (as @node "list") as |b|}}
       {{#if b}}
         {{#if b.ordered}}
           <ol start={{b.start}}>
@@ -107,11 +125,16 @@ const Blocks: TOC<{ Args: { blocks: Block[]; tight?: boolean } }> = <template>
         {{/if}}
       {{/if}}
     {{/let}}
-    {{#let (as block "blockquote") as |b|}}
+    {{#let (as @node "blockquote") as |b|}}
       {{#if b}}<blockquote><Blocks @blocks={{b.children}} /></blockquote>{{/if}}
     {{/let}}
-    {{#let (as block "rule") as |b|}}{{#if b}}<hr />{{/if}}{{/let}}
-    {{#let (as block "table") as |b|}}
+</template>
+
+/** A rule or a table. */
+const RuleOrTable: TOC<BlockArgs> = <template>
+  {{! This line keeps the indent of the blocks, and so the white space of the page. }}
+    {{#let (as @node "rule") as |b|}}{{#if b}}<hr />{{/if}}{{/let}}
+    {{#let (as @node "table") as |b|}}
       {{#if b}}
         <Table as |t|>
           <t.Header>
@@ -129,12 +152,20 @@ const Blocks: TOC<{ Args: { blocks: Block[]; tight?: boolean } }> = <template>
         </Table>
       {{/if}}
     {{/let}}
-  {{/each}}
 </template>
 
-/** One markdown stream for a text that grows. A text that does not continue starts again. */
+/** Each component shows its types of block, and nothing for the other types. */
+const Blocks: TOC<{ Args: { blocks: Block[]; tight?: boolean } }> = <template>
+  {{#each @blocks as |block|~}}
+    <TextBlock @node={{block}} @tight={{@tight}} /><NestedBlock @node={{block}} /><RuleOrTable
+      @node={{block}}
+    />
+  {{~/each}}
+</template>
+
 type Check = ((url: string) => boolean) | undefined
 
+/** One markdown stream for a text that grows. A text that does not continue starts again. */
 class StreamedText {
   #stream: MarkdownStream | undefined
   #check: Check
@@ -143,26 +174,28 @@ class StreamedText {
   #blocks: Block[] = []
 
   read(text: string, isSafeUrl: Check, isSafeImageUrl: Check): Block[] {
-    if (
-      !this.#stream ||
-      isSafeUrl !== this.#check ||
-      isSafeImageUrl !== this.#imageCheck ||
-      !text.startsWith(this.#seen)
-    ) {
-      this.#stream = createMarkdownStream({
-        ...(isSafeUrl && { isSafeUrl }),
-        ...(isSafeImageUrl && { isSafeImageUrl }),
-      })
-      this.#check = isSafeUrl
-      this.#imageCheck = isSafeImageUrl
-      this.#seen = ''
-      this.#blocks = []
-    }
+    const sameChecks = isSafeUrl === this.#check && isSafeImageUrl === this.#imageCheck
+    const stream =
+      this.#stream && sameChecks && text.startsWith(this.#seen)
+        ? this.#stream
+        : this.#restart(isSafeUrl, isSafeImageUrl)
     if (text.length > this.#seen.length) {
-      this.#blocks = this.#stream.push(text.slice(this.#seen.length)).blocks
+      this.#blocks = stream.push(text.slice(this.#seen.length)).blocks
       this.#seen = text
     }
     return this.#blocks
+  }
+
+  #restart(isSafeUrl: Check, isSafeImageUrl: Check): MarkdownStream {
+    this.#check = isSafeUrl
+    this.#imageCheck = isSafeImageUrl
+    this.#seen = ''
+    this.#blocks = []
+    this.#stream = createMarkdownStream({
+      ...(isSafeUrl && { isSafeUrl }),
+      ...(isSafeImageUrl && { isSafeImageUrl }),
+    })
+    return this.#stream
   }
 }
 

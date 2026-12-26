@@ -3,8 +3,8 @@ import { setupRenderingTest } from 'test-app/tests/helpers'
 import { render, settled, waitUntil } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { a11yAudit } from 'ember-a11y-testing/test-support'
-import type { AgentEvent, MessagePart } from '@ember-marquetry/core'
-import type { UiTool } from '@ember-marquetry/mcp-apps'
+import { emptyThread, type AgentEvent, type MessagePart, type Thread } from '@ember-marquetry/core'
+import type { PermissionName, UiTool } from '@ember-marquetry/mcp-apps'
 import { Chat, McpApp, type McpAppResource, type McpAppsConfig } from '@ember-marquetry/chat'
 import { ChatHarness, McpAppHarness, scriptedTransport } from '@ember-marquetry/chat/test-support'
 import { catalog, registry } from '@ember-marquetry/joinery'
@@ -331,6 +331,222 @@ module('Integration | chat | McpApp', function (hooks) {
     await a11yAudit()
   })
 
+  test('another tool starts its own app, which gets the input one time', async function (assert) {
+    class Holder {
+      @tracked tool: UiTool = weather
+    }
+    const holder = new Holder()
+    const loaded: string[] = []
+    const loadResource = (uri: string) => {
+      loaded.push(uri)
+      return Promise.resolve({ html: `<p>${uri}</p>` })
+    }
+    const echo = recordEchoes()
+    await render(
+      <template>
+        <McpApp
+          @part={{part}}
+          @tool={{holder.tool}}
+          @proxyUrl={{proxyUrl}}
+          @loadResource={{loadResource}}
+        />
+      </template>,
+    )
+    // The same tool in a new object is the same app.
+    holder.tool = { ...weather }
+    await settled()
+    assert.deepEqual(loaded, ['ui://weather/app.html'])
+    await waitUntil(() => echo.echoes.includes('loaded'))
+    echo.echoes.length = 0
+
+    holder.tool = { name: 'weather', _meta: { ui: { resourceUri: 'ui://weather/map.html' } } }
+    await settled()
+    assert.deepEqual(loaded, ['ui://weather/app.html', 'ui://weather/map.html'])
+    await waitUntil(() => echo.echoes.includes('loaded'))
+    const frame = new McpAppHarness('w1').frame!.contentWindow!
+    const send = (method: string) =>
+      frame.postMessage({ mqSend: { jsonrpc: '2.0', method, params: {} } }, proxyOrigin)
+    send('ui/notifications/sandbox-proxy-ready')
+    send('ui/notifications/initialized')
+    const sent = (method: string) =>
+      echo.echoes.filter(e => (e as { method?: string }).method === method)
+    await waitUntil(() => sent('ui/notifications/tool-input').length > 0)
+    echo.stop()
+
+    const resources = echo.echoes.filter(e => isResource(e as never)) as {
+      params: { html: string }
+    }[]
+    assert.deepEqual(
+      resources.map(resource => resource.params.html),
+      ['<p>ui://weather/map.html</p>'],
+      'the first app stopped',
+    )
+    assert.strictEqual(sent('ui/notifications/tool-input').length, 1)
+  })
+
+  test('after a change of the tool, only the new app is connected', async function (assert) {
+    class Holder {
+      @tracked tool: UiTool = weather
+      @tracked part: ToolPart = part
+    }
+    const holder = new Holder()
+    const map: UiTool = {
+      name: 'weather',
+      _meta: { ui: { resourceUri: 'ui://weather/map.html' } },
+    }
+    let giveMap!: (resource: McpAppResource) => void
+    const loadResource = (uri: string): Promise<McpAppResource> =>
+      uri === 'ui://weather/map.html'
+        ? new Promise(resolve => (giveMap = resolve))
+        : Promise.resolve({ html: '<p>Weather</p>', permissions: { camera: {} } })
+    const approvePermissions = (names: PermissionName[]) => names
+    const opened: string[] = []
+    const onOpenLink = (url: string) => void opened.push(url)
+    const echo = recordEchoes()
+    await render(
+      <template>
+        <McpApp
+          @part={{holder.part}}
+          @tool={{holder.tool}}
+          @proxyUrl={{proxyUrl}}
+          @loadResource={{loadResource}}
+          @approvePermissions={{approvePermissions}}
+          @onOpenLink={{onOpenLink}}
+        />
+      </template>,
+    )
+    const app = new McpAppHarness('w1')
+    const send = (message: object) =>
+      app.frame!.contentWindow!.postMessage({ mqSend: message }, proxyOrigin)
+    const sent = (method: string) => echo.find(e => e.method === method)
+    await waitUntil(() => echo.echoes.includes('loaded'))
+    assert.strictEqual(app.frame!.getAttribute('allow'), 'camera')
+    send({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+    await waitUntil(() => sent('ui/notifications/tool-input'))
+
+    // The first app does not answer the teardown, and the second resource is slow.
+    holder.tool = map
+    holder.part = { ...part, status: 'output-available', output: { temp: 3 } }
+    await waitUntil(() => sent('ui/resource-teardown'))
+    assert.strictEqual(sent('ui/notifications/tool-result'), undefined, 'not to the first app')
+    echo.echoes.length = 0
+    giveMap({ html: '<p>Map</p>' })
+    await waitUntil(() => echo.echoes.includes('loaded'))
+    assert.false(app.frame!.hasAttribute('allow'))
+
+    send(openLink('https://example.com/map', 9))
+    await waitUntil(() => echo.find(e => e.id === 9))
+    await settled()
+    assert.deepEqual(opened, ['https://example.com/map'], 'one host answers')
+    send({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+    await waitUntil(() => sent('ui/notifications/tool-result'))
+    assert.ok(sent('ui/notifications/tool-input'), 'the new app gets the input too')
+    echo.stop()
+  })
+
+  test('a tool that comes back while it loads starts one app', async function (assert) {
+    const map: UiTool = { name: 'map', _meta: { ui: { resourceUri: 'ui://weather/map.html' } } }
+    class Holder {
+      @tracked tool: UiTool = weather
+    }
+    const holder = new Holder()
+    const gives: ((resource: McpAppResource) => void)[] = []
+    const loadResource = () => new Promise<McpAppResource>(resolve => gives.push(resolve))
+    const opened: string[] = []
+    const onOpenLink = (url: string) => void opened.push(url)
+    void render(
+      <template>
+        <McpApp
+          @part={{part}}
+          @tool={{holder.tool}}
+          @proxyUrl={{proxyUrl}}
+          @loadResource={{loadResource}}
+          @onOpenLink={{onOpenLink}}
+        />
+      </template>,
+    )
+    await waitUntil(() => gives.length === 1)
+    holder.tool = map
+    await waitUntil(() => gives.length === 2)
+    holder.tool = weather
+    await waitUntil(() => gives.length === 3)
+    for (const give of gives) give({ html: '<p>Weather</p>' })
+    await settled()
+
+    const frame = new McpAppHarness('w1').frame!.contentWindow
+    postFrom(frame, proxyOrigin, openLink('https://example.com/forecast'))
+    await waitUntil(() => opened.length > 0)
+    await settled()
+    assert.deepEqual(opened, ['https://example.com/forecast'], 'one host answers')
+  })
+
+  test('a load that fails after a change of the tool shows no error', async function (assert) {
+    class Holder {
+      @tracked tool: UiTool = weather
+    }
+    const holder = new Holder()
+    let fail!: (error: Error) => void
+    const loadResource = (uri: string): Promise<McpAppResource> =>
+      uri === 'ui://weather/app.html'
+        ? new Promise((_resolve, reject) => (fail = reject))
+        : Promise.resolve({ html: '<p>Map</p>' })
+    void render(
+      <template>
+        <McpApp
+          @part={{part}}
+          @tool={{holder.tool}}
+          @proxyUrl={{proxyUrl}}
+          @loadResource={{loadResource}}
+        />
+      </template>,
+    )
+    await waitUntil(() => fail)
+    holder.tool = { name: 'weather', _meta: { ui: { resourceUri: 'ui://weather/map.html' } } }
+    await waitUntil(() => new McpAppHarness('w1').frame?.getAttribute('src'))
+    fail(new Error('Too late'))
+    await settled()
+    assert.strictEqual(new McpAppHarness('w1').error, '')
+    assert.strictEqual(new McpAppHarness('w1').frame?.getAttribute('src'), proxyUrl)
+  })
+
+  test('in a chat, another call in the same place gets its own app', async function (assert) {
+    const threadOf = (call: ToolPart): Thread => ({
+      ...emptyThread(),
+      messages: [{ id: 'm1', role: 'assistant', status: 'done', parts: [call] }],
+    })
+    class Owner {
+      @tracked thread = threadOf(part)
+    }
+    const owner = new Owner()
+    const transport = scriptedTransport()
+    let loads = 0
+    const mcpApps: McpAppsConfig = {
+      tools: [weather],
+      proxyUrl,
+      loadResource: () => {
+        loads++
+        return Promise.resolve({ html: '<p>Weather</p>' })
+      },
+    }
+    await render(
+      <template>
+        <Chat
+          @thread={{owner.thread}}
+          @transport={{transport}}
+          @catalog={{catalog}}
+          @registry={{registry}}
+          @mcpApps={{mcpApps}}
+        />
+      </template>,
+    )
+    const { frame } = new McpAppHarness('w1')
+    owner.thread = threadOf({ ...part, toolCallId: 'w2', input: { city: 'Rome' } })
+    await settled()
+    assert.notStrictEqual(new McpAppHarness('w2').frame, frame, 'the call has a new frame')
+    assert.strictEqual(loads, 2)
+    await a11yAudit()
+  })
+
   test('in a chat, an MCP App shows only after the user approves the call', async function (assert) {
     const calls: string[] = []
     const pay: UiTool = { name: 'pay' }
@@ -486,6 +702,48 @@ module('Integration | chat | McpApp', function (hooks) {
     assert.strictEqual(new McpAppHarness('w1').frame?.getAttribute('src'), proxyUrl)
     assert.strictEqual(chat.tool('s1').status, 'input-available')
     await chat.countOf('[data-test-mq-mcp-app="s1"]').should.equal(0)
+    await a11yAudit()
+  })
+
+  test('in a chat, an MCP App keeps its frame when the result of the tool arrives', async function (assert) {
+    const transport = scriptedTransport()
+    transport.push(
+      { type: 'run-start' },
+      { type: 'tool-call', toolCallId: 'w1', toolName: 'weather', input: { city: 'Oslo' } },
+    )
+    let loads = 0
+    const mcpApps: McpAppsConfig = {
+      tools: [weather],
+      proxyUrl,
+      loadResource: () => {
+        loads++
+        return Promise.resolve({ html: '<p>Weather</p>' })
+      },
+    }
+    await render(
+      <template>
+        <Chat
+          @transport={{transport}}
+          @catalog={{catalog}}
+          @registry={{registry}}
+          @mcpApps={{mcpApps}}
+        />
+      </template>,
+    )
+    const chat = new ChatHarness()
+    const sent = chat.send('Weather?')
+    await waitUntil(() => document.querySelector('[data-test-mq-mcp-app="w1"] iframe[src]'))
+    const { frame } = new McpAppHarness('w1')
+
+    transport.push(
+      { type: 'tool-result', toolCallId: 'w1', output: { temp: 3 } },
+      { type: 'finish' },
+    )
+    transport.end()
+    await sent
+    assert.strictEqual(chat.tool('w1').status, 'output-available')
+    assert.strictEqual(new McpAppHarness('w1').frame, frame, 'the frame is the same element')
+    assert.strictEqual(loads, 1, 'the resource loads one time')
     await a11yAudit()
   })
 })

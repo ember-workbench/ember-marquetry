@@ -273,6 +273,52 @@ export const DataPart: TOC<{
   {{/let}}
 </template>
 
+/** The component for the type of the part. */
+const Part: TOC<{ Args: { part: MessagePart; message: ThreadMessage; chat: ChatContext } }> = <template>
+  {{! This line keeps the indent of the parts, and so the white space of the page. }}
+        {{#let (as @part "text") as |p|}}
+          {{#if p}}<TextPart
+              @part={{p}}
+              @role={{@message.role}}
+              @isSafeUrl={{@chat.isSafeUrl}}
+              @isSafeImageUrl={{@chat.isSafeImageUrl}}
+            />{{/if}}
+        {{/let}}
+        {{#let (as @part "reasoning") as |p|}}
+          {{#if p}}<ReasoningPart
+              @part={{p}}
+              @streaming={{is @message.status "streaming"}}
+              @chat={{@chat}}
+            />{{/if}}
+        {{/let}}
+        {{#let (as @part "surface") as |p|}}
+          {{#if p}}
+            <SurfacePart @part={{p}} @streaming={{is @message.status "streaming"}} @chat={{@chat}} />
+          {{/if}}
+        {{/let}}
+        {{#let (as @part "tool") as |p|}}
+          {{#if p}}<ToolPartView @part={{p}} @chat={{@chat}} />{{/if}}
+        {{/let}}
+        {{#let (as @part "data") as |p|}}
+          {{#if p}}<DataPart @part={{p}} @chat={{@chat}} />{{/if}}
+        {{/let}}
+</template>
+
+/** The id that the agent gives the part. It does not change while the part streams. */
+function idOf(part: MessagePart): string {
+  if (part.type === 'tool') return part.toolCallId
+  if (part.type === 'surface') return part.surfaceId
+  return part.id ?? ''
+}
+
+/**
+ * The parts with a key. A part keeps its place and its id. Another part in the same place, in a
+ * thread that the owner replaces, gets its own component: it does not get an open dialog, or the
+ * answer of an action, of the part before.
+ */
+const keyed = (parts: MessagePart[]) =>
+  parts.map((part, index) => ({ part, key: `${index}:${idOf(part)}` }))
+
 /** One message of the thread, with a component for each part. */
 export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContext } }> = <template>
   <Message
@@ -283,34 +329,9 @@ export const ChatMessage: TOC<{ Args: { message: ThreadMessage; chat: ChatContex
     as |m|
   >
     <m.Content>
-      {{#each @message.parts as |part|}}
-        {{#let (as part "text") as |p|}}
-          {{#if p}}<TextPart
-              @part={{p}}
-              @role={{@message.role}}
-              @isSafeUrl={{@chat.isSafeUrl}}
-              @isSafeImageUrl={{@chat.isSafeImageUrl}}
-            />{{/if}}
-        {{/let}}
-        {{#let (as part "reasoning") as |p|}}
-          {{#if p}}<ReasoningPart
-              @part={{p}}
-              @streaming={{is @message.status "streaming"}}
-              @chat={{@chat}}
-            />{{/if}}
-        {{/let}}
-        {{#let (as part "surface") as |p|}}
-          {{#if p}}
-            <SurfacePart @part={{p}} @streaming={{is @message.status "streaming"}} @chat={{@chat}} />
-          {{/if}}
-        {{/let}}
-        {{#let (as part "tool") as |p|}}
-          {{#if p}}<ToolPartView @part={{p}} @chat={{@chat}} />{{/if}}
-        {{/let}}
-        {{#let (as part "data") as |p|}}
-          {{#if p}}<DataPart @part={{p}} @chat={{@chat}} />{{/if}}
-        {{/let}}
-      {{/each}}
+      {{#each (keyed @message.parts) key="key" as |item|~}}
+        <Part @part={{item.part}} @message={{@message}} @chat={{@chat}} />
+      {{~/each}}
     </m.Content>
   </Message>
 </template>
