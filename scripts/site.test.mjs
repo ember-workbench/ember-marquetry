@@ -1,7 +1,7 @@
 // Checks on the hand-written site in docs/site: run with `pnpm test:scripts`. The page is HTML
 // styled with Joinery's own CSS. These checks hold it to the repository: the sections link to
 // themselves, each local link resolves, each `jn-` class is in Joinery's CSS, the hero plays a
-// recording from recordings/, and the page has no axe violation in light and dark mode. The
+// recording from recordings/, and the page is dark, with no axe violation, in each system scheme. The
 // browser checks serve the page on the loopback interface and block every other request.
 import assert from 'node:assert/strict'
 import {
@@ -325,7 +325,7 @@ const axeSource = readFileSync(
 )
 
 const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com'])
-// The Ember Workbench footer loads its gems and the photo of the holder from joegaudet.com.
+// The Ember Workbench header, footer and siblings load their gems from ember-workbench.dev.
 const FOOTER_HOSTS = new Set(['ember-workbench.dev'])
 
 describe('docs/site in a browser', () => {
@@ -361,9 +361,6 @@ describe('docs/site in a browser', () => {
   }
 
   async function audit(page) {
-    // The faint grid and the glow of the hero band are background images, and axe cannot check
-    // the contrast of text on them. Without them, axe checks the hero text on the solid band.
-    await page.addStyleTag({ content: '.hero-band::before, .hero-band::after { display: none }' })
     await page.addScriptTag({ content: axeSource })
     const result = await page.evaluate(() =>
       globalThis.axe.run(globalThis.document, {
@@ -384,7 +381,8 @@ describe('docs/site in a browser', () => {
       })
       assert.equal(
         await page.evaluate(() => globalThis.document.documentElement.classList.contains('dark')),
-        colorScheme === 'dark',
+        true,
+        'the page is dark in each scheme of the system',
       )
       assert.equal(await page.getAttribute('#hero-demo', 'data-state'), 'done')
       assert.equal(await page.locator('#hero-preview [data-element="visits-card"]').count(), 1)
@@ -393,7 +391,7 @@ describe('docs/site in a browser', () => {
       assert.deepEqual(
         external.filter(host => !FONT_HOSTS.has(host) && !FOOTER_HOSTS.has(host)),
         [],
-        'no request leaves the page, except the fonts and the images of the footer',
+        'no request leaves the page, except the fonts and the gems of the Workbench',
       )
       await context.close()
     })
@@ -414,16 +412,26 @@ describe('docs/site in a browser', () => {
     })
   }
 
-  it('the scheme button switches light and dark mode, and keeps the choice', async () => {
-    const { context, page } = await open({ colorScheme: 'light', reducedMotion: 'reduce' })
-    await page.click('[data-site-scheme-toggle]')
-    assert.ok(
-      await page.evaluate(() => globalThis.document.documentElement.classList.contains('dark')),
+  it('the header and the footer have the search control of the Workbench', async () => {
+    const { context, page } = await open({ reducedMotion: 'reduce' })
+    for (const part of ['.wb-header', '.wb-footer']) {
+      assert.equal(await page.locator(`${part} [data-workbench-search]`).count(), 1, part)
+    }
+    await context.close()
+  })
+
+  it('the Copy button copies the install commands', async () => {
+    const { context, page } = await open({
+      reducedMotion: 'reduce',
+      permissions: ['clipboard-read', 'clipboard-write'],
+    })
+    await page.click('[data-copy="install-code"]')
+    await page.waitForFunction(
+      () => globalThis.document.querySelector('[data-copy]').textContent === 'Copied',
     )
-    await page.reload()
-    assert.ok(
-      await page.evaluate(() => globalThis.document.documentElement.classList.contains('dark')),
-    )
+    const copied = await page.evaluate(() => globalThis.navigator.clipboard.readText())
+    assert.match(copied, /^pnpm add @ember-marquetry\/core /)
+    assert.match(copied, /pnpm add --save-dev @ember-marquetry\/test-support$/)
     await context.close()
   })
 })

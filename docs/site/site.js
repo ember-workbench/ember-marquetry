@@ -1,55 +1,23 @@
-// The behaviour of the Marquetry site. The page is static HTML styled with the CSS of Joinery.
-// Two parts respond: the light and dark toggle puts `.dark` on <html> and keeps the choice, and
-// the hero plays a recorded model stream. The hero types the prompt, then applies each JSON patch
-// of the stream and builds the interface again, as <Render> does in an app. It makes each node
+// The behaviour of the Marquetry site. The page is static HTML. Two parts respond: the Copy button
+// of the install command, and the recorded model stream. The stream types the prompt, then applies
+// each JSON patch and builds the interface again, as <Render> does in an app. It makes each node
 // with DOM methods, and it never parses HTML. With reduced motion, it shows the result at once.
 
-const root = document.documentElement
-const SCHEME_KEY = 'marquetry-site-scheme'
-
-const read = key => {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-const write = (key, value) => {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Storage is off: the choice lasts until the page closes.
-  }
-}
-
-// ---- light and dark ------------------------------------------------------------------------
-
-const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
-
-function showScheme(dark) {
-  root.classList.toggle('dark', dark)
-  for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-    toggle.setAttribute('aria-pressed', String(dark))
-  }
-}
-
-showScheme(root.classList.contains('dark'))
-
-// Until the visitor makes a choice, the page follows the system setting.
-systemDark.addEventListener('change', event => {
-  if (!read(SCHEME_KEY)) showScheme(event.matches)
-})
-
-for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-  toggle.addEventListener('click', () => {
-    const dark = !root.classList.contains('dark')
-    write(SCHEME_KEY, dark ? 'dark' : 'light')
-    showScheme(dark)
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(
+        document.getElementById(button.dataset.copy).textContent.trim(),
+      )
+      button.textContent = 'Copied'
+    } catch {
+      button.textContent = 'Not copied'
+    }
+    setTimeout(() => (button.textContent = 'Copy'), 1500)
   })
 }
 
-// ---- the hero: a recorded stream -----------------------------------------------------------
+// ---- the recorded stream -------------------------------------------------------------------
 
 const SVG = 'http://www.w3.org/2000/svg'
 
@@ -218,6 +186,19 @@ function render(spec, id, shown, seen = new Set()) {
   return node
 }
 
+/** One patch of the stream as text, with a colour for each key, string and number. */
+function patchLine(line) {
+  const parts = line.split(/("(?:[^"\\]|\\.)*"(?=:)|"(?:[^"\\]|\\.)*"|\b(?:\d+|true|false)\b)/)
+  return h('span', {}, [
+    ...parts.map((part, index) => {
+      if (index % 2 === 0) return part
+      const key = part.startsWith('"') && parts[index + 1]?.startsWith(':')
+      return h('i', { class: key ? 'f' : part.startsWith('"') ? 't' : 'n' }, [part])
+    }),
+    '\n',
+  ])
+}
+
 const hero = document.getElementById('hero-demo')
 const recordingSource = document.getElementById('hero-recording')
 
@@ -251,7 +232,7 @@ if (hero && recordingSource) {
     }
 
     const show = () => {
-      stream.textContent = lines.slice(-3).join('\n')
+      stream.replaceChildren(...lines.map(patchLine))
       const node = spec.root ? render(spec, spec.root, shown) : null
       preview.replaceChildren(...(node ? [node] : []))
     }
@@ -271,7 +252,7 @@ if (hero && recordingSource) {
 
     hero.dataset.state = 'typing'
     typed.textContent = ''
-    stream.textContent = ''
+    stream.replaceChildren()
     preview.replaceChildren()
     const prompt = recording.prompt
     for (let index = 1; index <= prompt.length; index++) {

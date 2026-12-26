@@ -4,6 +4,7 @@ import { extensions, classicEmberSupport, ember } from '@embroider/vite'
 import { babel } from '@rollup/plugin-babel'
 import { kolay } from 'kolay/vite'
 import { joineryCss } from './joinery-css.mjs'
+import { workbenchGuideCss } from './workbench-guide-css.mjs'
 import { apiDocs } from './api-docs.mjs'
 import { writeCatalogPages } from './catalog-pages.mjs'
 
@@ -31,6 +32,8 @@ export default defineConfig({
     apiDocs({ packages: API_PACKAGES }),
     // Every Joinery style, scoped to the previews that pick it, and the base colours' tokens.
     joineryCss(),
+    // The shared styles of the Workbench guides, kept out of the previews.
+    workbenchGuideCss(),
     babel({ babelHelpers: 'runtime', extensions }),
   ],
   build: {
