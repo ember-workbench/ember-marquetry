@@ -1,5 +1,12 @@
 # @ember-marquetry/ember
 
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [1c81a3c]
+  - @ember-marquetry/core@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

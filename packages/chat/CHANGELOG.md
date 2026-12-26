@@ -1,5 +1,19 @@
 # @ember-marquetry/chat
 
+## 2.0.2
+
+### Patch Changes
+
+- 59dcb42: A part of a message keeps its element while the reply streams, so an MCP App does not load again when the result of its tool arrives, and an open reasoning region stays open. `McpApp` starts again only for another tool call, tool, resource or proxy page. It stops the app before, and the new app gets nothing from it.
+- Updated dependencies [1c81a3c]
+- Updated dependencies [d45ec5b]
+- Updated dependencies [5743f85]
+  - @ember-marquetry/core@2.0.2
+  - @ember-marquetry/markdown@2.0.2
+  - @ember-marquetry/mcp-apps@2.0.2
+  - @ember-marquetry/ember@2.0.2
+  - @ember-marquetry/test-support@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

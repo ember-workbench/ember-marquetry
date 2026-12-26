@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/ai-sdk",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Reads a Vercel AI SDK UI message stream and gives Marquetry specs, text and tool calls.",
   "keywords": [
     "generative-ui",

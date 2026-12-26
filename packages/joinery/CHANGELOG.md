@@ -1,5 +1,17 @@
 # @ember-marquetry/joinery
 
+## 2.0.2
+
+### Patch Changes
+
+- 91d18c4: `validateGridAreas` and `repairGridAreas` do not throw for a breakpoint whose areas are not rows. They skip it: the catalog reports it.
+- Updated dependencies [ad5b98f]
+- Updated dependencies [1c81a3c]
+  - @ember-marquetry/a2ui@2.0.2
+  - @ember-marquetry/core@2.0.2
+  - @ember-marquetry/ember@2.0.2
+  - @ember-marquetry/test-support@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

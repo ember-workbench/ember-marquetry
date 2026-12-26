@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/core",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Generative UI specs for Marquetry: catalog, stream compiler, expressions, validation and prompts. No framework.",
   "keywords": [
     "generative-ui",
