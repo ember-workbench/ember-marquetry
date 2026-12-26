@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/eslint-plugin",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "ESLint rules for Marquetry catalogs: descriptions, strict schemas, safe names.",
   "keywords": [
     "eslint",

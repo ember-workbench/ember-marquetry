@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/skills",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Installs the Marquetry skill for code agents into a repo's .claude/ directory.",
   "keywords": [
     "claude",

@@ -1,6 +1,6 @@
 {
   "name": "ember-marquetry",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Copy Marquetry's Joinery components into your Ember app, and update them.",
   "keywords": [
     "ember",

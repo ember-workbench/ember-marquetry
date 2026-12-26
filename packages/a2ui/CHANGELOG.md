@@ -1,5 +1,13 @@
 # @ember-marquetry/a2ui
 
+## 2.0.2
+
+### Patch Changes
+
+- ad5b98f: The converter keeps a value that it cannot convert out of the actions and the tab titles, and it reports each part of a message that it leaves out: a second kind of message, an unknown key, a `child` next to `children`, `children` next to `tabs`, a context that is not an object, and the key `__proto__`.
+- Updated dependencies [1c81a3c]
+  - @ember-marquetry/core@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

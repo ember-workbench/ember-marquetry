@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/test-support",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Test harnesses for Marquetry, and a scripted stream that a test controls.",
   "keywords": [
     "ember-addon",

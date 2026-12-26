@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/joinery",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The Marquetry catalog and registry of Joinery components, with layout parts and page templates.",
   "keywords": [
     "ember-addon",

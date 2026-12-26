@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/inspector",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "A dev panel for Marquetry: the spec, the patches, the state and the errors of a <Render>.",
   "keywords": [
     "ember-addon",

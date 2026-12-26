@@ -1,5 +1,14 @@
 # @ember-marquetry/ai-sdk
 
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [1c81a3c]
+- Updated dependencies [288b5a3]
+  - @ember-marquetry/core@2.0.2
+  - @ember-marquetry/sse@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

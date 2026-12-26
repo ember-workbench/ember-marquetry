@@ -1,5 +1,11 @@
 # @ember-marquetry/mcp-apps
 
+## 2.0.2
+
+### Patch Changes
+
+- 5743f85: The app gets an error reply when its frame cannot copy the result of a handler. `teardown` ends at once when the host stops before the app answers.
+
 ## 2.0.1
 
 ### Patch Changes
