@@ -402,6 +402,18 @@ describe('createAppHost', () => {
       expect(response(3)).toMatchObject({ result: { mode: 'fullscreen' } })
       expect(onDisplayMode).toHaveBeenCalledTimes(1)
       expect(app.context.displayMode).toBe('fullscreen')
+      app.dispose()
+
+      // The host has this mode, and the app does not.
+      const other = await initialize(
+        { onDisplayMode, context: { availableDisplayModes: ['inline', 'fullscreen'] } },
+        { availableDisplayModes: ['inline'] },
+      )
+      request(4, 'ui/request-display-mode', { mode: 'fullscreen' })
+      await flush()
+      expect(response(4)).toMatchObject({ result: { mode: 'inline' } })
+      expect(onDisplayMode).toHaveBeenCalledTimes(1)
+      expect(other.context.displayMode).toBe('inline')
     })
   })
 
@@ -497,7 +509,9 @@ describe('createAppHost', () => {
           return h
         })()
         const done = app.teardown('closed', 500)
-        await vi.advanceTimersByTimeAsync(500)
+        await vi.advanceTimersByTimeAsync(499)
+        expect(app.state).not.toBe('closed')
+        await vi.advanceTimersByTimeAsync(1)
         await done
         expect(app.state).toBe('closed')
       } finally {

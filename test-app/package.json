@@ -57,6 +57,7 @@
     "@glint/template": "^1.9.0",
     "@harnessed-ts/core": "^0.11.0",
     "@harnessed-ts/dom": "^0.11.0",
+    "@harnessed-ts/qunit": "^0.11.0",
     "@harnessed-ts/should": "^0.11.0",
     "@jig-ts/ember": "^0.2.0",
     "@jig-ts/harnessed": "^0.2.0",
