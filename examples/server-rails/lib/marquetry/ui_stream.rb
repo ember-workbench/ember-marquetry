@@ -31,13 +31,7 @@ module Marquetry
       raise ArgumentError, "UiStream#call needs a block" unless block_given?
       raise ArgumentError, "The request needs a prompt" if prompt.to_s.strip.empty?
 
-      stream = @client.messages.stream(
-        model: @model,
-        max_tokens: MAX_TOKENS,
-        output_config: { effort: @effort },
-        system_: @system,
-        messages: [{ role: "user", content: content_for(prompt, spec) }]
-      )
+      stream = open_stream(content_for(prompt, spec))
       started = false
       begin
         stream.text.each do |text|
@@ -56,6 +50,16 @@ module Marquetry
     end
 
     private
+
+    def open_stream(content)
+      @client.messages.stream(
+        model: @model,
+        max_tokens: MAX_TOKENS,
+        output_config: { effort: @effort },
+        system_: @system,
+        messages: [{ role: "user", content: content }]
+      )
+    end
 
     def content_for(prompt, spec)
       return prompt unless spec
