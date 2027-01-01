@@ -19,7 +19,13 @@ describe('the cost of a parse', () => {
     ['many emphasis openers', '*a '.repeat(3400)],
     ['many link openers', '[a]('.repeat(2500)],
     ['many brackets', '['.repeat(10000)],
-    ['a heading with many spaces', '# a' + ' '.repeat(10000) + 'b'],
+    // The line goes on after the run, so each push reads the run again.
+    ['a heading with many spaces', '# a' + ' '.repeat(10000) + 'b'.repeat(4000)],
+    ['a line with many spaces', 'a' + ' '.repeat(10000) + 'b\n' + 'c'.repeat(4000)],
+    [
+      'a bare URL with much punctuation',
+      'http://a.example/' + '.'.repeat(10000) + 'b'.repeat(4000),
+    ],
     ['many titles that do not close', '[a](u "'.repeat(1500)],
     ['many angle destinations that do not close', '[a](<'.repeat(2500)],
     ['a bare URL with many parentheses', 'http://a.example/' + ')'.repeat(10000)],

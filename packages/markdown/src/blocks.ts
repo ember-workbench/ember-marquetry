@@ -1,4 +1,5 @@
 import { parseInline } from './inline'
+import { trimEndOf } from './trim'
 import type { Align, Block, Inline, MarkdownOptions } from './types'
 
 const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/
@@ -39,7 +40,7 @@ const MAX_DEPTH = 32
 function atx(line: string): { level: number; text: string } | undefined {
   const match = ATX.exec(line)
   if (!match) return undefined
-  let text = line.slice(match[0].length - (match[0].endsWith('#') ? 0 : 1)).replace(/[ \t]+$/, '')
+  let text = trimEndOf(line.slice(match[0].length - (match[0].endsWith('#') ? 0 : 1)), ' \t')
   const closing = /[ \t]#+$/.exec(text)
   if (closing) text = text.slice(0, closing.index)
   return { level: match[1]!.length, text: text.trim() }

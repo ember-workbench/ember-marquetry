@@ -1,3 +1,4 @@
+import { trimEndOf } from './trim'
 import type { Inline, MarkdownOptions } from './types'
 import { isRelativeUrl, isSafeUrl } from './url'
 
@@ -296,14 +297,13 @@ function escape({ source, out }: Scan, index: number): number | undefined {
 function lineEnd({ source, out }: Scan, index: number): number | undefined {
   if (source[index] !== '\n') return undefined
   const last = out.at(-1)
-  if (last?.type === 'text' && / {2,}$/.test(last.text)) {
-    last.text = last.text.replace(/ +$/, '')
-    if (last.text === '') out.pop()
+  const before = last?.type === 'text' ? last.text : ''
+  const text = trimEndOf(before, ' ')
+  if (last?.type === 'text') last.text = text
+  if (before.length - text.length >= 2) {
+    if (text === '') out.pop()
     out.push({ type: 'break' })
-  } else {
-    if (last?.type === 'text') last.text = last.text.replace(/ +$/, '')
-    pushText(out, '\n')
-  }
+  } else pushText(out, '\n')
   return index + 1
 }
 
@@ -378,7 +378,7 @@ function autolink({ source, checks, out }: Scan, index: number): number | undefi
 
 /** Removes the end of a bare URL that is punctuation, or a ")" with no "(". */
 function trimUrl(raw: string): string {
-  let url = raw.replace(/[.,:;!?'"]+$/, '')
+  let url = trimEndOf(raw, '.,:;!?\'"')
   const opens = url.match(/\(/g)?.length ?? 0
   let closes = url.match(/\)/g)?.length ?? 0
   while (url.endsWith(')') && opens < closes) {
