@@ -555,14 +555,16 @@ describe('catalog.prompt', () => {
     expect(prompt).toContain('- Use at most 20 elements.')
   })
 
+  /** The spec that the patches of the example make. */
+  const example = (prompt: string) =>
+    compileSpec(
+      prompt
+        .split('\n')
+        .filter(row => row.startsWith('{"op"'))
+        .join('\n'),
+    ).spec
+
   it('gives an example with no children when no component accepts them', () => {
-    const example = (prompt: string) =>
-      compileSpec(
-        prompt
-          .split('\n')
-          .filter(row => row.startsWith('{"op"'))
-          .join('\n'),
-      ).spec
     const leaves = defineCatalog({
       components: { Text: { description: 'x', props: z.object({}) } },
     })
@@ -570,7 +572,7 @@ describe('catalog.prompt', () => {
     expect(leaves.validate(example(leaves.prompt()))).toEqual([])
     expect(example(catalog.prompt()).elements).toEqual({
       main: { type: 'Stack', props: {}, children: ['first'] },
-      first: { type: 'Text', props: {} },
+      first: { type: 'Text', props: { text: 'Example' } },
     })
   })
 
@@ -578,6 +580,49 @@ describe('catalog.prompt', () => {
     const tiny = defineCatalog({
       components: { Text: { description: 'x', props: z.object({ text: z.string() }) } },
     })
-    expect(tiny.prompt()).not.toContain('### Stack')
+    expect(example(tiny.prompt()).elements).toEqual({
+      main: { type: 'Text', props: { text: 'Example' } },
+    })
+    expect(tiny.validate(example(tiny.prompt()))).toEqual([])
+    expect(catalog.validate(example(catalog.prompt()))).toEqual([])
+  })
+
+  it('gives each required prop of the example a value of its schema', () => {
+    const props = z.strictObject({
+      size: z.enum(['sm', 'lg']),
+      kind: z.literal('note'),
+      count: z.number().min(3),
+      step: z.int(),
+      open: z.boolean(),
+      rows: z.array(z.strictObject({ id: z.string() })).min(2),
+      value: z.union([z.string(), z.number()]),
+      none: z.null(),
+      any: z.unknown(),
+      hint: z.string().optional(),
+    })
+    const wide = defineCatalog({ components: { Wide: { description: 'x', props } } })
+    const spec = example(wide.prompt())
+    expect(spec.elements.main!.props).toEqual({
+      size: 'sm',
+      kind: 'note',
+      count: 3,
+      step: expect.any(Number),
+      open: true,
+      rows: [{ id: 'Example' }, { id: 'Example' }],
+      value: 'Example',
+      none: null,
+      any: 'Example',
+    })
+    expect(wide.validate(spec)).toEqual([])
+  })
+
+  it('leaves out a component that refuses the values of the example, when another accepts them', () => {
+    const strict = { description: 'x', props: z.object({ url: z.url() }) }
+    const both = defineCatalog({
+      components: { Link: strict, Text: { description: 'x', props: z.object({}) } },
+    })
+    expect(example(both.prompt()).elements.main!.type).toBe('Text')
+    const only = defineCatalog({ components: { Link: strict } })
+    expect(example(only.prompt()).elements.main!.type).toBe('Link')
   })
 })
