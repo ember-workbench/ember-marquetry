@@ -116,10 +116,21 @@ describe('createMarkdownStream', () => {
   })
 
   it('does not parse the committed text again', () => {
-    const stream = createMarkdownStream()
-    const long = Array.from({ length: 2000 }, (_, i) => `Paragraph ${i}.`).join('\n\n')
-    stream.push(long)
+    // The parser asks about the URL of each link that it reads.
+    const read: string[] = []
+    const stream = createMarkdownStream({
+      isSafeUrl: url => {
+        read.push(url)
+        return true
+      },
+    })
+    stream.push(Array.from({ length: 2000 }, (_, i) => `[Link](/${i})`).join('\n\n'))
+    expect(read).toContain('/0')
     expect(stream.pending.length).toBeLessThan(40)
+    read.length = 0
+    stream.push(' and more')
+    // The last block of the complete lines is not final yet, so the parser reads it again too.
+    expect(new Set(read)).toEqual(new Set(['/1998', '/1999']))
   })
 })
 

@@ -33,9 +33,6 @@ const catalog = defineCatalog({
   },
 })
 
-const dir = join(import.meta.dirname, '../../../recordings')
-const files = readdirSync(dir).filter(file => file.endsWith('.json'))
-
 interface Recording {
   format: string
   version: number
@@ -44,25 +41,38 @@ interface Recording {
   chunks: { at: number; text: string }[]
 }
 
-describe('the recordings', () => {
-  it('exist', () => {
-    expect(files.length).toBeGreaterThan(0)
+const dir = join(import.meta.dirname, '../../../recordings')
+const recordings = readdirSync(dir)
+  .filter(file => file.endsWith('.json'))
+  .map(file => {
+    const recording = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Recording
+    return { file, recording, ...compileSpec(recording.chunks.map(chunk => chunk.text).join('')) }
   })
 
-  for (const file of files) {
-    it(`${file} is a recording whose spec fits the catalog`, () => {
-      const recording = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Recording
+const FORMS = ['Form', 'Field', 'Fieldset']
+/** `packages/formwright/tests/recordings.test.ts` checks the spec of a recording with a form. */
+const withoutForm = recordings.filter(
+  ({ spec }) => !Object.values(spec.elements).some(({ type }) => FORMS.includes(String(type))),
+)
+
+describe('the recordings', () => {
+  it('exist', () => {
+    expect(withoutForm.length).toBeGreaterThan(0)
+  })
+
+  for (const { file, recording } of recordings) {
+    it(`${file} is a recording`, () => {
       expect(recording.format).toBe('marquetry-recording')
       expect(recording.version).toBe(1)
       expect(['model', 'scripted']).toContain(recording.source)
       expect(recording.prompt).toBeTruthy()
       const times = recording.chunks.map(chunk => chunk.at)
       expect(times).toEqual([...times].sort((a, b) => a - b))
+    })
+  }
 
-      const { spec, errors } = compileSpec(recording.chunks.map(chunk => chunk.text).join(''))
-      // `packages/formwright/tests/recordings.test.ts` checks the recordings with a form.
-      const forms = ['Form', 'Field', 'Fieldset']
-      if (Object.values(spec.elements).some(element => forms.includes(String(element.type)))) return
+  for (const { file, spec, errors } of withoutForm) {
+    it(`the spec of ${file} fits the catalog`, () => {
       expect(errors).toEqual([])
       expect(catalog.validate(spec)).toEqual([])
       expect(validateGridAreas(spec)).toEqual([])

@@ -149,7 +149,7 @@ describe('createAgUiReader', () => {
     ])
   })
 
-  it('ignores a snapshot with replace false for an activity that exists, and a delta for one that does not', () => {
+  it('ignores a snapshot with replace false for an activity that exists', () => {
     expect(
       read([
         { type: 'ACTIVITY_SNAPSHOT', messageId: 'ui1', activityType: 'marquetry', content: spec },

@@ -77,11 +77,18 @@ describe('agUiTransport', () => {
         return sse([{ type: 'RUN_FINISHED', threadId: 't1', runId: 'r' }])
       },
     })
-    await collect(transport.send(emptyThread(), new AbortController().signal))
+    const spec = { root: 'a', elements: {}, state: { name: 'Ada' } }
+    const thread = reduceThread(emptyThread(), {
+      type: 'spec',
+      surfaceId: 'form',
+      op: { op: 'replace', path: '', value: spec },
+    })
+    await collect(transport.send(thread, new AbortController().signal))
+    // With `surfaceState: false`, the context does not get the state of the surface.
+    expect(body.context).toEqual([{ description: 'Locale', value: 'en-CA' }])
     expect(body).toMatchObject({
       parentRunId: 'p1',
       tools: [{ name: 'pick' }],
-      context: [{ value: 'en-CA' }],
       forwardedProps: { model: 'x' },
       resume: [{ interruptId: 'i1', status: 'cancelled' }],
     })
