@@ -128,20 +128,6 @@ const RULE_LINES = [
   '- Put data in `/state` and read it with expressions, so one patch can change it later.',
 ]
 
-function exampleLines(components: Record<string, ComponentDefinition>): string[] {
-  const names = Object.keys(components)
-  const container = names.find(name => components[name]!.children)
-  const leaf = names.find(name => !components[name]!.children) ?? container ?? 'Component'
-  const add = (path: string, value: unknown) => JSON.stringify({ op: 'add', path, value })
-  const elements = container
-    ? [
-        add('/elements/main', { type: container, props: {}, children: ['first'] }),
-        add('/elements/first', { type: leaf, props: {} }),
-      ]
-    : [add('/elements/main', { type: leaf, props: {} })]
-  return [add('/root', 'main'), ...elements, add('/state/count', 0)]
-}
-
 function componentText(name: string, def: ComponentDefinition, options: CatalogOptions): string {
   const lines = [
     `### ${name}`,
@@ -173,6 +159,7 @@ export interface CatalogParts {
 export function buildPrompt(
   { components, actions, options }: CatalogParts,
   rules: readonly string[],
+  example: readonly string[],
 ): string {
   const componentBlocks = Object.entries(components).map(([name, def]) =>
     componentText(name, def, options),
@@ -183,7 +170,7 @@ export function buildPrompt(
   ]
   return [
     ...FORMAT_LINES,
-    ...exampleLines(components),
+    ...example,
     '',
     '## Components',
     'Use only these components. Use only the props that each schema permits.',

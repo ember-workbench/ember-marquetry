@@ -1,6 +1,7 @@
 import { isStateAction } from './actions'
 import { repairSpec, validateSpec } from './catalog-check'
 import { repairResolved, type CatalogLookup } from './catalog-repair'
+import { exampleLines } from './catalog-example'
 import { buildJsonSchema, buildPrompt } from './catalog-prompt'
 import type { Spec } from './spec'
 
@@ -240,8 +241,11 @@ export function defineCatalog<
       const result = validateProps(type, fixed.props)
       return result.ok ? { ...fixed, props: result.props } : fixed
     },
-    prompt: ({ rules = [] }: PromptOptions = {}) =>
-      buildPrompt({ components, actions, options }, rules),
+    prompt({ rules = [] }: PromptOptions = {}) {
+      const parts = { components, actions, options }
+      const example = exampleLines(parts, (type, props) => validateProps(type, props).ok)
+      return buildPrompt(parts, rules, example)
+    },
     jsonSchema: () => buildJsonSchema(components, actions, options),
     pick(names) {
       const picked: Record<string, ComponentDefinition> = {}
