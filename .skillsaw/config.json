@@ -9,6 +9,11 @@
     "pagesUrl": "https://ember-workbench.dev/marquetry"
   },
   "quality": {
+    "standard": {
+      "skip": {
+        "ember-template-lint": "eslint-plugin-ember has the same rules. eslint.config.js turns them on with its template-lint-migration config."
+      }
+    },
     "gate": {
       "min": 95,
       "margin": 1,
