@@ -5,6 +5,10 @@ source "https://rubygems.org"
 # The official Anthropic SDK. The tests use a fake client and do not load it.
 gem "anthropic"
 
+group :development do
+  gem "rubocop", "~> 1.71", require: false
+end
+
 group :test do
   gem "minitest"
 end

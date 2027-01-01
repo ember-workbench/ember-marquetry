@@ -32,7 +32,7 @@ class FakeClient
     end
   end
 
-  attr_reader :calls, :stream
+  attr_reader :calls
 
   def initialize(chunks: [], stop_reason: :end_turn, error: nil)
     @calls = []
@@ -50,20 +50,20 @@ end
 class UiStreamTest < Minitest::Test
   PROMPT = "You build a user interface."
 
-  def ui(client, **options)
-    Marquetry::UiStream.new(client: client, system_prompt: PROMPT, **options)
+  def ui(client, **)
+    Marquetry::UiStream.new(client: client, system_prompt: PROMPT, **)
   end
 
   def test_gives_each_text_chunk_to_the_block
-    client = FakeClient.new(chunks: ['{"op":"add",', '"path":"/root","value":"a"}' "\n"])
+    client = FakeClient.new(chunks: ['{"op":"add",', %("path":"/root","value":"a"}\n)])
     out = []
     ui(client).call(prompt: "A greeting") { |text| out << text }
-    assert_equal '{"op":"add","path":"/root","value":"a"}' "\n", out.join
+    assert_equal %({"op":"add","path":"/root","value":"a"}\n), out.join
   end
 
   def test_sends_a_cached_system_prompt_and_the_prompt_of_the_user
     client = FakeClient.new(chunks: ["x"])
-    ui(client).call(prompt: "A greeting") { |_| }
+    ui(client).call(prompt: "A greeting") { nil }
     call = client.calls.first
     assert_equal :"claude-opus-5-5", call[:model]
     assert_equal [{ type: "text", text: PROMPT, cache_control: { type: "ephemeral" } }], call[:system_]
@@ -74,7 +74,7 @@ class UiStreamTest < Minitest::Test
 
   def test_uses_the_model_and_the_effort_of_the_caller
     client = FakeClient.new(chunks: ["x"])
-    ui(client, model: "claude-haiku-5-5", effort: "low").call(prompt: "x") { |_| }
+    ui(client, model: "claude-haiku-5-5", effort: "low").call(prompt: "x") { nil }
     assert_equal :"claude-haiku-5-5", client.calls.first[:model]
     assert_equal({ effort: "low" }, client.calls.first[:output_config])
   end
@@ -82,7 +82,7 @@ class UiStreamTest < Minitest::Test
   def test_gives_the_current_spec_to_the_model
     client = FakeClient.new(chunks: ["x"])
     spec = { "root" => "a", "elements" => {}, "state" => {} }
-    ui(client).call(prompt: "Make it louder", spec: spec) { |_| }
+    ui(client).call(prompt: "Make it louder", spec: spec) { nil }
     content = client.calls.first[:messages].first[:content]
     assert_includes content, "Make it louder"
     assert_includes content, JSON.generate(spec)
@@ -90,19 +90,19 @@ class UiStreamTest < Minitest::Test
 
   def test_refuses_an_empty_prompt_before_it_calls_the_model
     client = FakeClient.new
-    assert_raises(ArgumentError) { ui(client).call(prompt: "  ") { |_| } }
-    assert_raises(ArgumentError) { ui(client).call(prompt: nil) { |_| } }
+    assert_raises(ArgumentError) { ui(client).call(prompt: "  ") { nil } }
+    assert_raises(ArgumentError) { ui(client).call(prompt: nil) { nil } }
     assert_empty client.calls
   end
 
   def test_raises_refused_when_the_model_refuses
     client = FakeClient.new(stop_reason: :refusal)
-    assert_raises(Marquetry::UiStream::Refused) { ui(client).call(prompt: "x") { |_| } }
+    assert_raises(Marquetry::UiStream::Refused) { ui(client).call(prompt: "x") { nil } }
   end
 
   def test_raises_empty_when_the_model_gives_no_text
     client = FakeClient.new
-    assert_raises(Marquetry::UiStream::Empty) { ui(client).call(prompt: "x") { |_| } }
+    assert_raises(Marquetry::UiStream::Empty) { ui(client).call(prompt: "x") { nil } }
   end
 
   def test_closes_the_stream_when_the_block_raises

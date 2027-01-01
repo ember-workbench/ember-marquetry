@@ -1,0 +1,17 @@
+AllCops:
+  TargetRubyVersion: 3.3
+  NewCops: enable
+  SuggestExtensions: false
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+# The same limits as the Benchdog gems.
+Metrics/AbcSize:
+  Max: 35
+Metrics/MethodLength:
+  Max: 16
+Metrics/CyclomaticComplexity:
+  Max: 10
+Metrics/PerceivedComplexity:
+  Max: 10

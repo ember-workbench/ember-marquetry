@@ -1,6 +1,7 @@
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import ember from 'eslint-plugin-ember/recommended'
+import emberTemplates from 'eslint-plugin-ember/configs/template-lint-migration'
 import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
@@ -23,7 +24,8 @@ export default tseslint.config(
       '**/declarations/**',
       '**/*.d.ts',
       'docs/**',
-      'examples/**',
+      // The set-up files of the examples. Their templates and tests (.gjs) are linted.
+      'examples/**/*.{js,mjs,ts}',
       'test-app/config/**',
       'docs-app/config/**',
       'docs-app/tmp/**',
@@ -78,6 +80,38 @@ export default tseslint.config(
       parserOptions: { projectService: false, project: null },
       globals: globals.browser,
     },
+  },
+  {
+    // The templates of the example apps.
+    ...ember.configs.gjs,
+    files: ['examples/**/*.gjs'],
+    languageOptions: {
+      parser: ember.parser,
+      parserOptions: { projectService: false, project: null },
+      globals: globals.browser,
+    },
+  },
+  // The rules of ember-template-lint, as rules of eslint-plugin-ember.
+  ...emberTemplates.map(config => ({ ...config, files: ['**/*.{gjs,gts}'] })),
+  {
+    // An argument that holds a component has the name of a component: `<Render @Confirm={{X}}>`.
+    files: ['**/*.{gjs,gts}'],
+    rules: { 'ember/template-no-capital-arguments': 'off' },
+  },
+  {
+    // These packages have no stylesheet, so an app imports no CSS for them. The tests and the
+    // stories give their component a box of a fixed size, for that file only.
+    files: [
+      'packages/{chat,inspector}/src/components/*.gts',
+      'test-app/tests/{integration,stories}/**/*.gts',
+    ],
+    rules: { 'ember/template-no-inline-styles': 'off' },
+  },
+  {
+    // The Video and the AudioPlayer of A2UI have no property for a captions file, so there is no
+    // source for a <track>.
+    files: ['packages/joinery/src/add-ons/a2ui/content.gts'],
+    rules: { 'ember/template-require-media-caption': 'off' },
   },
   {
     // The scripts are plain Node modules. No TypeScript project has them.

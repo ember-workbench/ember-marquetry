@@ -16,13 +16,8 @@ class UiController < ApplicationController
   def create
     started = false
     ui_stream.call(prompt: params[:prompt], spec: params[:spec]&.to_unsafe_h) do |text|
-      unless started
-        started = true
-        response.headers["Content-Type"] = "application/jsonl; charset=utf-8"
-        response.headers["Cache-Control"] = "no-store"
-        # Proxies must not hold the stream.
-        response.headers["X-Accel-Buffering"] = "no"
-      end
+      write_headers unless started
+      started = true
       response.stream.write(text)
     end
   rescue ArgumentError => e
@@ -33,15 +28,26 @@ class UiController < ApplicationController
     # The browser closed the connection. UiStream already stopped the model request.
     nil
   rescue StandardError => e
-    # The error stays in the server log. The client gets no detail from the API.
-    Rails.logger.error("The model request failed: #{e.class}: #{e.message}")
-    # After the first patch the status is already sent, so the stream only ends.
-    render json: { error: "The model request failed" }, status: :bad_gateway unless started
+    report_failure(e, started)
   ensure
     response.stream.close
   end
 
   private
+
+  def write_headers
+    response.headers["Content-Type"] = "application/jsonl; charset=utf-8"
+    response.headers["Cache-Control"] = "no-store"
+    # Proxies must not hold the stream.
+    response.headers["X-Accel-Buffering"] = "no"
+  end
+
+  def report_failure(error, started)
+    # The error stays in the server log. The client gets no detail from the API.
+    Rails.logger.error("The model request failed: #{error.class}: #{error.message}")
+    # After the first patch the status is already sent, so the stream only ends.
+    render json: { error: "The model request failed" }, status: :bad_gateway unless started
+  end
 
   def ui_stream
     # The client reads ANTHROPIC_API_KEY.

@@ -616,6 +616,59 @@ describe('catalog.prompt', () => {
     expect(wide.validate(spec)).toEqual([])
   })
 
+  /** The props of the example of a catalog with one component, which has this JSON Schema. */
+  const sampleProps = (properties: Record<string, unknown>, required = Object.keys(properties)) => {
+    const jsonSchema = { type: 'object', properties, required }
+    const one = defineCatalog({
+      components: { One: { description: 'x', props: z.looseObject({}), jsonSchema } },
+    })
+    return example(one.prompt()).elements.main!.props
+  }
+
+  it('gives a required prop the default or the first example of its schema', () => {
+    expect(
+      sampleProps({
+        tone: { type: 'string', default: 'calm' },
+        name: { type: 'string', examples: ['Ada', 'Grace'] },
+        size: { enum: ['sm', 'lg'], examples: ['lg'] },
+      }),
+    ).toEqual({ tone: 'calm', name: 'Ada', size: 'sm' })
+  })
+
+  it('gives a number prop its minimum, or 1 when it has none', () => {
+    expect(
+      sampleProps({
+        columns: { type: 'integer', minimum: 2 },
+        index: { type: 'integer', minimum: 0 },
+        rows: { type: ['integer', 'null'] },
+        ratio: { type: 'number' },
+      }),
+    ).toEqual({ columns: 2, index: 0, rows: 1, ratio: 1 })
+  })
+
+  it('gives a prop with a choice of schemas a value of the first one', () => {
+    expect(
+      sampleProps({
+        width: { anyOf: [{ type: 'number', minimum: 5 }, { type: 'string' }] },
+        open: { oneOf: [{ type: 'boolean' }, { type: 'string' }] },
+      }),
+    ).toEqual({ width: 5, open: true })
+  })
+
+  it('gives a text to a required prop that has no schema', () => {
+    expect(sampleProps({}, ['title'])).toEqual({ title: 'Example' })
+  })
+
+  it('shows the model how to write the state', () => {
+    expect(example(catalog.prompt()).state).toEqual({ count: 0 })
+  })
+
+  it('gives an example of the format for a catalog with no components', () => {
+    expect(example(defineCatalog({ components: {} }).prompt()).elements).toEqual({
+      main: { type: 'Component', props: {} },
+    })
+  })
+
   it('leaves out a component that refuses the values of the example, when another accepts them', () => {
     const strict = { description: 'x', props: z.object({ url: z.url() }) }
     const both = defineCatalog({
