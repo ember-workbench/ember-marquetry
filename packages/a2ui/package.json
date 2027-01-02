@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/a2ui",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Converts A2UI v0.9 messages to Marquetry spec patches.",
   "keywords": [
     "generative-ui",

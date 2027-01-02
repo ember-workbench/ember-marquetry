@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/mcp-apps",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "A host for MCP Apps: the sandbox proxy, the CSP, and the JSON-RPC bridge to the app iframe.",
   "keywords": [
     "mcp",

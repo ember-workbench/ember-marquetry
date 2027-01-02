@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/ember",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The Marquetry renderer for Ember: <Render>, the component registry, state, actions and the generation machine.",
   "keywords": [
     "ember-addon",

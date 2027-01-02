@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/formwright",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Marquetry forms: Form, Field and Fieldset spec elements on Formwright and Joinery, with three sources of validation.",
   "keywords": [
     "ember-addon",

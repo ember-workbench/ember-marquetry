@@ -1,5 +1,11 @@
 # ember-marquetry
 
+## 2.0.2
+
+### Patch Changes
+
+- f3513d2: The CLI finds the lockfile of a monorepo in a folder above the app. `--path` and `--cwd` do not take the next option as their value. `--path` works with a `marquetry.json` that has no path.
+
 ## 2.0.1
 
 ### Patch Changes
