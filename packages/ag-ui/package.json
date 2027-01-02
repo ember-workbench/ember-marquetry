@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/ag-ui",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Reads an AG-UI event stream and gives Marquetry specs, text and tool calls.",
   "keywords": [
     "generative-ui",

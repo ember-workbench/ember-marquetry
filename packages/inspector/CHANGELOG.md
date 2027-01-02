@@ -1,5 +1,15 @@
 # @ember-marquetry/inspector
 
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [1c81a3c]
+- Updated dependencies [107bb82]
+  - @ember-marquetry/core@2.0.2
+  - @ember-marquetry/ember@2.0.2
+  - @ember-marquetry/test-support@2.0.2
+
 ## 2.0.1
 
 ### Patch Changes

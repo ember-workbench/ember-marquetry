@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/markdown",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "A streamed markdown parser for Marquetry chat: markdown to a safe tree, with no HTML.",
   "keywords": [
     "markdown",

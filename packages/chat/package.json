@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/chat",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Marquetry chat: a thread with streamed markdown, agent surfaces, tool calls, approvals and MCP Apps, on Joinery components.",
   "keywords": [
     "ember-addon",

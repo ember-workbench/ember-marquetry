@@ -1,6 +1,6 @@
 {
   "name": "@ember-marquetry/sse",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "A plain fetch client for Marquetry: reads a JSONL or SSE endpoint and gives the stream to the spec compiler.",
   "keywords": [
     "generative-ui",
