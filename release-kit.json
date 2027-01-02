@@ -1,7 +1,0 @@
-{
-  "repo": "ember-workbench/ember-marquetry",
-  "npm": {
-    "packages": "packages/*",
-    "legalFiles": ["LICENSE.md", "NOTICE"]
-  }
-}

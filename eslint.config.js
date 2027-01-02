@@ -36,7 +36,6 @@ export default tseslint.config(
       // Written by scripts/workbench-footer/footer.mjs: the kit, and the header and the
       // footer of the guide and the demo.
       'scripts/workbench-footer/**',
-      'scripts/release-kit/**',
       '*-app/app/components/workbench-footer.gts',
       '*-app/app/components/workbench-header.gts',
     ],

@@ -2,11 +2,12 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 
 jobs:
   static:
+    if: github.event.pull_request.draft != true
     name: lint, format, build, typecheck, unit tests
     runs-on: ubuntu-latest
     steps:
@@ -37,6 +39,7 @@ jobs:
       - run: pnpm test:browser
 
   ember:
+    if: github.event.pull_request.draft != true
     name: ember ${{ matrix.ember }}
     runs-on: ubuntu-latest
     strategy:
@@ -70,6 +73,7 @@ jobs:
   # The guide: its typecheck, and its tests (each page rendered and audited, each example's
   # test), then the build that pages.yml deploys, under /marquetry/guide/.
   guide:
+    if: github.event.pull_request.draft != true
     name: guide (each example and page)
     runs-on: ubuntu-latest
     steps:
@@ -92,6 +96,7 @@ jobs:
           cmp docs/site/guide/index.html docs/site/404.html
 
   examples:
+    if: github.event.pull_request.draft != true
     name: example (${{ matrix.example }})
     runs-on: ubuntu-latest
     strategy:
@@ -113,6 +118,7 @@ jobs:
       - run: pnpm --filter ${{ matrix.example }} test
 
   rails-example:
+    if: github.event.pull_request.draft != true
     name: lint the Rails example
     runs-on: ubuntu-latest
     defaults:
@@ -128,3 +134,18 @@ jobs:
           bundler-cache: true
           working-directory: examples/server-rails
       - run: bundle exec rubocop
+
+  health:
+    if: github.event.pull_request.draft != true
+    name: health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pipx install lizard==1.26.2
+      - run: npx -y @skillsaw/cli@0.26.0 quality gate
