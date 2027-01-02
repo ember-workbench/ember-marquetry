@@ -8,6 +8,7 @@
   },
   "license": "MIT",
   "scripts": {
+    "build:pages": "pnpm build && pnpm site:css && pnpm demo:build && pnpm guide:build && pnpm stories:build && npx -y @skillsaw/cli@0.6 publish tree --assets files --out docs/site/docs",
     "build": "tsc --build --force && pnpm -r --filter './packages/*' run build",
     "typecheck": "tsc --build && tsc -p tsconfig.tools.json && tsc -p examples/server-node && pnpm --filter @ember-marquetry/ember --filter @ember-marquetry/test-support --filter @ember-marquetry/joinery --filter @ember-marquetry/formwright --filter @ember-marquetry/inspector --filter @ember-marquetry/chat --filter test-app --filter docs-app run typecheck",
     "lint": "eslint .",

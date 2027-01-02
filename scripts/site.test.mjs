@@ -150,7 +150,9 @@ describe('docs/site links and files', () => {
     assert.ok(local.includes('demo/'))
     assert.ok(local.includes('stories/'))
     const pages = readFileSync(join(root, '.github', 'workflows', 'pages.yml'), 'utf8')
-    assert.match(pages, /run: pnpm stories:build/)
+    assert.match(pages, /build: pnpm build:pages/)
+    const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    assert.ok(scripts['build:pages'].split(' && ').includes('pnpm stories:build'))
   })
 
   it('links only guide pages that exist, and are not generated', () => {
